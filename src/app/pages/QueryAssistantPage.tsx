@@ -1,222 +1,229 @@
-import { FormEvent, useState } from "react";
-import { motion } from "motion/react";
-import { Send, Bot, User, Sparkles, FileText } from "lucide-react";
-import { backendFetch } from "@/lib/apiClient";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { ArrowUp, BookOpen, Check, Copy, Download, FileText, History, LoaderCircle, RotateCcw, Sparkles, Trash2, UserRound, Users } from "lucide-react";
+import { backendFetch, openOwnedDocument } from "@/lib/apiClient";
 
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  sources?: string[];
-}
-
-interface DocumentRecord {
-  id: string;
-  title: string | null;
-  content: string | null;
-  source_url: string | null;
-}
+type Source = { id: number | string; kind: "document" | "faculty"; title: string; detail: string; actionable?: boolean };
+type Question = { question: string; requestId: string; facultyId?: string };
+type Turn = Question & { answer: string; timestamp: string; intent: string; sources: Source[]; suggestions?: string[] };
+const starters = [
+  ["Show my documents", FileText], ["List current faculty", Users],
+  ["Find a faculty member", BookOpen], ["Show my profile", UserRound],
+  ["Recent uploads", History], ["What can you do?", Sparkles],
+] as const;
+const chip = "rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm text-white hover:border-[#F4E4B7] hover:bg-white/15 disabled:opacity-50";
+const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export default function QueryAssistantPage() {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [params] = useSearchParams();
+  const [history, setHistory] = useState<Turn[]>([]);
+  const [input, setInput] = useState((params.get("ask") || "").slice(0, 400));
+  const [pending, setPending] = useState<Question>();
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [reload, setReload] = useState(0);
+  const active = useRef<AbortController | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
 
-  const fetchAssistantResponse = async (query: string): Promise<Message> => {
-    try {
-      const response = await backendFetch(`/documents/search?q=${encodeURIComponent(query)}`);
-      const data: DocumentRecord[] = response.documents ?? [];
-
-      if (!data || data.length === 0) {
-        return {
-          role: "assistant",
-          content:
-            "No matching documents were found. Add documents to the `documents` table and try again.",
-        };
-      }
-
-      const formattedSources = data.map((doc) => doc.source_url ?? doc.title ?? "Unknown source");
-      const summaryText = data
-        .map((doc, index) => {
-          const title = doc.title ?? "Untitled document";
-          const snippet = doc.content ? `${doc.content.slice(0, 120)}...` : "No summary available.";
-          return `${index + 1}. ${title}\n${snippet}`;
-        })
-        .join("\n\n");
-
-      return {
-        role: "assistant",
-        content: `I found ${data.length} related document(s):\n\n${summaryText}`,
-        sources: formattedSources,
-      };
-    } catch (error: any) {
-      return {
-        role: "assistant",
-        content:
-          error?.message ||
-          "There was an issue querying documents. Please make sure the backend is running and the search endpoint is available.",
-      };
-    }
-  };
-
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmedInput = input.trim();
-    if (!trimmedInput) return;
-
-    const userMessage: Message = { role: "user", content: trimmedInput };
-    setMessages((prev) => [...prev, userMessage]);
+  function resetSession() {
+    active.current?.abort();
+    setHistory([]);
     setInput("");
-
-    setLoading(true);
-    const assistantMessage = await fetchAssistantResponse(trimmedInput);
-    setMessages((prev) => [...prev, assistantMessage]);
+    setPending(undefined);
+    setExpired(true);
     setLoading(false);
-  };
+    setError("Please sign in again to access your conversation.");
+  }
 
+  function report(reason: unknown) {
+    const status = (reason as { status?: number })?.status;
+    if (status === 401) return resetSession();
+    if (status === 400 || status === 403) setPending(undefined);
+    setError(status === 400 ? "Use a short question without credentials or URLs." :
+      status === 403 ? "Your profile does not have access to this feature." :
+      status === 429 ? "Please wait a minute before trying again." :
+      "I couldn't complete that request. Check your connection and try again.");
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    setLoading(true);
+    setError("");
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === "nexora_token") resetSession();
+    };
+    window.addEventListener("storage", onStorage);
+    backendFetch("/assistant/history", { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setHistory(data.history);
+    }).catch(reason => {
+      if (!controller.signal.aborted) report(reason);
+    }).finally(() => {
+      if (!controller.signal.aborted) {
+        active.current = null;
+        setLoading(false);
+      }
+    });
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      active.current?.abort();
+    };
+  }, [reload]);
+
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [history, pending, error]);
+
+  async function send(question: string, facultyId?: string, requestId: string = crypto.randomUUID()) {
+    if (active.current || expired || !question.trim()) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const payload = { question: question.trim(), requestId, facultyId };
+    setPending(payload);
+    setLoading(true);
+    setError("");
+    setInput("");
+    try {
+      const turn: Turn = await backendFetch("/assistant", {
+        method: "POST", body: JSON.stringify(payload), signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setHistory(previous => [...previous.filter(t => t.requestId !== requestId), turn].slice(-20));
+        setPending(undefined);
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) report(reason);
+    } finally {
+      if (!controller.signal.aborted) {
+        active.current = null;
+        setLoading(false);
+        editor.current?.focus();
+      }
+    }
+  }
+
+  async function clear() {
+    if (active.current || !window.confirm("Clear your saved NEXORA conversation? This cannot be undone.")) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setLoading(true);
+    try {
+      await backendFetch("/assistant/history", { method: "DELETE", signal: controller.signal });
+      setHistory([]);
+      setPending(undefined);
+      setError("");
+      setInput("");
+    } catch (reason) {
+      if (!controller.signal.aborted) report(reason);
+    } finally {
+      active.current = null;
+      setLoading(false);
+    }
+  }
+
+  async function openDocument(id: Source["id"]) {
+    try {
+      await openOwnedDocument(id);
+    } catch (reason) {
+      if ((reason as { status?: number }).status === 401) resetSession();
+      else setError("This document is no longer available. Refresh your results.");
+    }
+  }
+
+  async function copy(turn: Turn) {
+    try {
+      await navigator.clipboard.writeText([turn.answer, ...turn.sources.map(s => s.title + " · " + s.detail)].join("\n"));
+      setCopied(turn.requestId);
+      setTimeout(() => setCopied(""), 1800);
+    } catch {
+      setError("Clipboard unavailable. Select the answer to copy it.");
+    }
+  }
+
+  const disabled = loading || expired;
   return (
-    <div className="h-screen flex flex-col p-8">
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="mb-6"
-      >
-        <div className="bg-white/10 backdrop-blur-md rounded-2xl p-6 border border-white/20">
-          <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-2">
-            <Sparkles className="text-[#F4E4B7]" />
-            Query Assistant
-          </h1>
-          <p className="text-white/80">Ask me anything about institutional data and documents</p>
-        </div>
-      </motion.div>
+    <section aria-label="NEXORA Assistant" className="mx-auto flex h-dvh max-w-5xl flex-col p-2 text-white sm:p-5 lg:p-8">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-white/20 bg-[#260f19]/85 shadow-2xl backdrop-blur-xl">
+        <header className="flex items-center justify-between gap-2 border-b border-white/15 bg-[#7B3034]/80 px-4 py-4 sm:px-6">
+          <h1 className="flex items-center gap-2 text-lg font-semibold text-[#F4E4B7] sm:text-2xl"><Sparkles size={22} /> NEXORA Assistant</h1>
+          <button aria-label="Clear conversation" title="Clear conversation" className="flex items-center gap-2 rounded-lg p-2 text-sm hover:bg-white/10 disabled:opacity-40"
+            disabled={disabled || (!history.length && !pending)} onClick={clear}><Trash2 size={17}/><span className="hidden sm:inline">Clear conversation</span></button>
+        </header>
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="mb-6"
-      >
-        <h3 className="text-white/80 mb-3 text-sm font-medium">Ask questions about your institutional data below.</h3>
-        <p className="text-white/60 text-sm">
-          Queries are routed through the local Node.js backend. Make sure the backend is running before using this page.
-        </p>
-      </motion.div>
-
-      <div className="flex-1 overflow-y-auto mb-6 space-y-4">
-        {messages.length === 0 ? (
-          <div className="rounded-3xl border border-white/10 bg-white/5 p-8 text-white/70 text-center">
-            Start the conversation by typing a question below.
-          </div>
-        ) : (
-          messages.map((message, index) => (
-            <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4 }}
-              className={`flex gap-3 ${message.role === "user" ? "justify-end" : "justify-start"}`}
-            >
-              {message.role === "assistant" && (
-                <div className="w-10 h-10 bg-[#F4E4B7] rounded-full flex items-center justify-center flex-shrink-0">
-                  <Bot className="text-[#7B3034]" size={20} />
-                </div>
-              )}
-
-              <div
-                className={`max-w-2xl ${
-                  message.role === "user"
-                    ? "bg-[#F4E4B7] text-[#7B3034]"
-                    : "bg-white/10 backdrop-blur-md border border-white/20 text-white"
-                } rounded-2xl p-4`}
-              >
-                <p className="leading-relaxed whitespace-pre-line">{message.content}</p>
-
-                {message.sources && (
-                  <div className="mt-4 pt-4 border-t border-white/20">
-                    <p className="text-sm text-white/60 mb-2">Sources:</p>
-                    <div className="space-y-2">
-                      {message.sources.map((source, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center gap-2 text-sm bg-white/5 rounded-lg p-2 hover:bg-white/10 transition-all cursor-pointer"
-                        >
-                          <FileText size={16} className="text-[#F4E4B7]" />
-                          <span>{source}</span>
-                        </div>
-                      ))}
-                    </div>
+        <div ref={scroller} role="log" aria-label="Conversation" aria-live="polite"
+          className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 [scrollbar-color:#b7a4a5_transparent] [scrollbar-width:thin] sm:p-6">
+          {!history.length && !pending && !loading && !error && (
+            <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center py-3">
+              <div className="mb-5 w-fit rounded-2xl bg-[#F4E4B7] p-3 text-[#7B3034]"><Sparkles size={26}/></div>
+              <h2 className="text-2xl font-semibold sm:text-3xl">How can I help?</h2>
+              <p className="mb-6 mt-2 leading-relaxed text-white/85">Find faculty information, search your documents and explore academic resources.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {starters.map(([text, Icon]) => <button key={text} onClick={() => send(text)} className={chip + " flex items-center gap-3 text-left"}>
+                  <Icon className="shrink-0 text-[#F4E4B7]" size={17}/>{text}
+                </button>)}
+              </div>
+            </div>
+          )}
+          {history.map((turn, index) => (
+            <article key={turn.requestId} className="space-y-4 [overflow-wrap:anywhere]">
+              <div className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-[#F4E4B7] px-4 py-3 text-[#542127]">
+                {turn.question}<time dateTime={turn.timestamp} className="ml-3 text-xs opacity-80">{time(turn.timestamp)}</time>
+              </div>
+              <div className="max-w-2xl rounded-2xl rounded-bl-sm border border-white/15 bg-white/10 p-4">
+                <p className="whitespace-pre-line leading-relaxed">{turn.answer}</p>
+                {turn.sources.map(source => (
+                  <div key={source.id} className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-black/20 p-3 text-sm">
+                    {source.kind === "faculty" ? <UserRound size={18}/> : <FileText size={18}/>}
+                    <div className="min-w-28 flex-1"><strong>{source.title}</strong><div className="mt-1 text-white/80">{source.detail}</div></div>
+                    {source.kind === "faculty" ? <>
+                      <Link className="text-[#F4E4B7] underline" to={"/dashboard/faculty/" + source.id}>View</Link>
+                      {turn.sources.length > 1 && <button disabled={disabled} className={chip}
+                        onClick={() => send("Who is " + source.title + "?", String(source.id))}>Select</button>}
+                    </> : source.actionable && <button className={chip + " flex items-center gap-2"} onClick={() => openDocument(source.id)}><Download size={14}/>Open</button>}
                   </div>
-                )}
-              </div>
-
-              {message.role === "user" && (
-                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0">
-                  <User className="text-white" size={20} />
+                ))}
+                <div className="mt-3 flex items-center gap-3 text-xs text-white/75">
+                  <time dateTime={turn.timestamp}>{time(turn.timestamp)}</time>
+                  <button aria-label="Copy response" className="flex items-center gap-1 hover:text-white" onClick={() => copy(turn)}>
+                    {copied === turn.requestId ? <><Check size={14}/>Copied</> : <><Copy size={14}/>Copy</>}
+                  </button>
                 </div>
-              )}
-            </motion.div>
-          ))
-        )}
-
-        {loading && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex gap-3"
-          >
-            <div className="w-10 h-10 bg-[#F4E4B7] rounded-full flex items-center justify-center flex-shrink-0">
-              <Bot className="text-[#7B3034]" size={20} />
-            </div>
-            <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4">
-              <div className="flex gap-2">
-                <motion.div
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ repeat: Infinity, duration: 1, delay: 0 }}
-                  className="w-2 h-2 bg-white/60 rounded-full"
-                />
-                <motion.div
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ repeat: Infinity, duration: 1, delay: 0.2 }}
-                  className="w-2 h-2 bg-white/60 rounded-full"
-                />
-                <motion.div
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ repeat: Infinity, duration: 1, delay: 0.4 }}
-                  className="w-2 h-2 bg-white/60 rounded-full"
-                />
               </div>
-            </div>
-          </motion.div>
-        )}
-      </div>
-
-      <motion.form
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
-        onSubmit={handleSubmit}
-        className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20"
-      >
-        <div className="flex gap-3">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about documents, notices, faculty data..."
-            className="flex-1 bg-white/10 border border-white/30 rounded-lg px-4 py-3 text-white placeholder-white/50 focus:outline-none focus:border-[#F4E4B7] focus:ring-2 focus:ring-[#F4E4B7]/50 transition-all"
-          />
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="px-6 py-3 bg-[#F4E4B7] text-[#7B3034] font-semibold rounded-lg hover:bg-[#E4D4A7] transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Send size={20} />
-            Send
-          </motion.button>
+              {index === history.length - 1 && !pending && <div className="flex flex-wrap gap-2">
+                {turn.suggestions?.map(text => <button className={chip} disabled={disabled} key={text} onClick={() => send(text)}>{text}</button>)}
+              </div>}
+            </article>
+          ))}
+          {pending && <p className="ml-auto w-fit max-w-[90%] rounded-xl bg-[#F4E4B7] p-3 text-[#542127] [overflow-wrap:anywhere]">{pending.question}</p>}
+          {loading && <p role="status" className="flex items-center gap-2 text-[#F4E4B7]"><LoaderCircle className="animate-spin" size={18}/>{pending ? "Finding an answer…" : "Updating conversation…"}</p>}
+          {error && <div role="alert" className="space-y-3 rounded-xl border border-white/20 p-4"><p>{error}</p>
+            {expired ? <Link to="/login" className="underline">Sign in</Link> :
+              <button className={chip + " flex items-center gap-2"} disabled={loading}
+                onClick={() => pending ? send(pending.question, pending.facultyId, pending.requestId) : setReload(n => n + 1)}>
+                <RotateCcw size={14}/>{pending ? "Retry" : "Refresh conversation"}
+              </button>}
+          </div>}
         </div>
-      </motion.form>
-    </div>
+
+        <form className="border-t border-white/15 p-3 sm:p-5" onSubmit={e => { e.preventDefault(); send(input); }}>
+          <div className="flex items-end gap-2 rounded-2xl bg-[#fff9ea] p-2 focus-within:ring-2 focus-within:ring-[#F4E4B7]">
+            <textarea autoFocus={params.has("focus") || params.has("ask")} ref={editor} aria-label="Ask NEXORA" maxLength={400} disabled={expired} rows={2}
+              className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-[#38161a] outline-none placeholder:text-[#765758]"
+              placeholder="Ask about faculty, documents or your profile…" value={input} onChange={event => setInput(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  if (!disabled) send(input);
+                }
+              }}/>
+            <button type="submit" aria-label="Send question" disabled={disabled || !input.trim()} className="rounded-xl bg-[#7B3034] p-3 text-white disabled:opacity-40"><ArrowUp size={20}/></button>
+          </div>
+          <div className="mt-2 flex justify-between gap-2 px-1 text-xs text-white/75"><span>Last 20 questions saved · Never share credentials</span><span>{input.length}/400</span></div>
+        </form>
+      </div>
+    </section>
   );
 }

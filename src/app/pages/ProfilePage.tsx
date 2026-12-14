@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
@@ -21,9 +22,11 @@ type Profile = {
   department?: string;
   profile_image_url?: string;
   created_at?: string;
+  join_date?: string;
 };
 
 export default function ProfilePage() {
+  const [params, setParams] = useSearchParams();
   const [profile, setProfile] = useState<Profile>({});
   const [loading, setLoading] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -55,6 +58,13 @@ export default function ProfilePage() {
       }
     };
   }, [picturePreview, pictureFile]);
+
+  useEffect(() => {
+    if (params.has("edit") && Object.keys(profile).length) {
+      setParams({}, { replace: true });
+      openEdit();
+    }
+  }, [profile, params]);
 
   function openEdit() {
     setForm({

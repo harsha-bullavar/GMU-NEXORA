@@ -1,3 +1,5 @@
+import { activitySchema } from "./dashboard.js";
+import { historySchema } from "./assistantRoutes.js";
 import { query } from './postgresClient.js';
 
 export async function initializeDatabase() {
@@ -28,6 +30,8 @@ export async function initializeDatabase() {
 
     console.log('✓ Profiles table created/verified');
 
+    await query(historySchema);
+
     // Create documents table with support for PDFs, images, links, etc
     await query(`
       CREATE TABLE IF NOT EXISTS documents (
@@ -57,6 +61,8 @@ export async function initializeDatabase() {
     `);
 
     console.log('✓ Indexes created/verified');
+    await query(activitySchema);
+
     // Create Gmail integration tables
     await query(`
       CREATE TABLE IF NOT EXISTS gmail_accounts (

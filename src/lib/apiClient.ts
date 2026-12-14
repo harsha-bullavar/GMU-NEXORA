@@ -26,7 +26,7 @@ export async function backendFetch(path: string, options: RequestInit = {}) {
   const responseBody = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(responseBody?.message || response.statusText || "Request failed");
+    throw Object.assign(new Error(responseBody?.message || response.statusText || "Request failed"), { status: response.status });
   }
 
   return responseBody;
@@ -59,4 +59,16 @@ export async function openPrivateFile(path: string) {
   } catch {
     alert("File unavailable. Please check your access.");
   }
+}
+
+export async function openOwnedDocument(id: number | string) {
+  // Recheck ownership at click time, even for a result from an older search.
+  const { document: doc } = await backendFetch("/documents/" + encodeURIComponent(id));
+  if (doc.is_link) {
+    const url = new URL(doc.external_link);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error();
+    window.open(url.href, "_blank", "noopener,noreferrer");
+  } else if (doc.file_path) {
+    await openPrivateFile(doc.file_path);
+  } else throw new Error("File unavailable");
 }

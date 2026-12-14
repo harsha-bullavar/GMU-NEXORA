@@ -29,7 +29,7 @@ export default function ProfileAvatar({ src, name, className = "h-full w-full" }
     ? src : picture?.source === src ? picture?.url : undefined;
   if (!url || failed === src) {
     return <span aria-label="Default avatar" className={className + " inline-flex items-center justify-center rounded-full bg-[#F4E4B7] text-[#08111f]"}>
-      {name.trim().charAt(0).toUpperCase() || "?"}
+      {name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join("").toUpperCase() || "?"}
     </span>;
   }
   return <img src={url} alt={name || "Profile picture"} onError={() => setFailed(src || undefined)}

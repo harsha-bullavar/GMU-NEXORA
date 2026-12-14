@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from "react-router";
 import { useState, useEffect } from 'react';
 import { Trash2, Download, Link as LinkIcon, FileText, Image, Upload } from 'lucide-react';
 import { backendFetch, openPrivateFile } from '@/lib/apiClient';
@@ -15,10 +16,12 @@ import {
 const apiBaseUrl = import.meta.env.VITE_API_URL || "";
 
 export default function DocumentsPage() {
+  const [params] = useSearchParams();
+  const recent = params.get("recent") === "7d";
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(params.has("upload"));
   const [uploadForm, setUploadForm] = useState({
     title: '',
     description: '',
@@ -32,13 +35,13 @@ export default function DocumentsPage() {
   // Load documents on mount
   useEffect(() => {
     loadDocuments();
-  }, []);
+  }, [recent]);
 
   async function loadDocuments() {
     setLoading(true);
     setError(null);
     try {
-      const res = await backendFetch('/documents');
+      const res = await backendFetch(recent ? '/documents?recent=7d' : '/documents');
       setDocuments(res.documents || []);
     } catch (e) {
       setError(e?.message || 'Failed to load documents');
@@ -114,7 +117,7 @@ export default function DocumentsPage() {
   }
 
   function getDocumentUrl(doc) {
-    if (doc.is_link) return doc.external_link;
+    if (doc.is_link) return /^https?:\/\//i.test(doc.external_link) ? doc.external_link : null;
     if (!doc.file_path) return null;
 
     if (doc.file_path.startsWith("http://") || doc.file_path.startsWith("https://")) {
@@ -134,6 +137,7 @@ export default function DocumentsPage() {
         </Button>
       </div>
 
+      {recent && <p className="mb-4 text-white">Past 7 days ? <Link className="underline" to="/dashboard/documents">Show all documents</Link></p>}
       {error && (
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
           {error}
@@ -144,7 +148,7 @@ export default function DocumentsPage() {
         <div className="text-center py-8">Loading documents...</div>
       ) : documents.length === 0 ? (
         <Card className="p-8 text-center">
-          <p className="text-gray-500 mb-4">No documents yet. Upload your first document!</p>
+          <p className="text-gray-500 mb-4">{recent ? 'No uploads in the past 7 days.' : 'No documents yet. Upload your first document!'}</p>
           <Button onClick={() => setIsUploadOpen(true)} variant="outline">
             Upload Document
           </Button>

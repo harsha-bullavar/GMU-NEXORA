@@ -2,7 +2,7 @@ import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { Users, BookOpen, Badge, Mail } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { backendFetch } from "@/lib/apiClient";
 
 const DEFAULT_FACULTY_SUBJECTS: Record<string, string[]> = {
@@ -50,6 +50,8 @@ function normalizeFaculty(record: any): Faculty {
 }
 
 export default function GetDataPage() {
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") || "");
   const [facultyList, setFacultyList] = useState<Faculty[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +77,9 @@ export default function GetDataPage() {
 
     loadFaculty();
   }, []);
+
+  const matches = facultyList.filter(record => search.toLowerCase().trim().split(/\s+/).every(word =>
+    [record.name, record.department].join(" ").toLowerCase().includes(word)));
 
   const FacultyCard = ({ faculty, index }: { faculty: Faculty; index: number }) => (
     <motion.div
@@ -144,7 +149,7 @@ export default function GetDataPage() {
             <Users className="text-[#F4E4B7]" />
             Faculty
           </h1>
-          <p className="text-white/80">Access current and previous faculty information</p>
+          <input type="search" aria-label="Search faculty" placeholder="Search by name or department" autoFocus={params.has("focus")} value={search} onChange={e => setSearch(e.target.value)} className="mt-2 w-full rounded-xl border border-white/30 bg-black/30 p-3 text-white" />
         </div>
       </motion.div>
 
@@ -171,13 +176,13 @@ export default function GetDataPage() {
           All Faculty
         </h2>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {facultyList.length > 0 ? (
-            facultyList.map((faculty, index) => (
+          {matches.length > 0 ? (
+            matches.map((faculty, index) => (
               <FacultyCard key={faculty.id} faculty={faculty} index={index} />
             ))
           ) : (
             <div className="col-span-full rounded-2xl border border-white/10 bg-white/5 p-8 text-center text-white/70">
-              No faculty accounts are available.
+              No matching faculty profiles.
             </div>
           )}
         </div>

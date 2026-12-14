@@ -1,3 +1,6 @@
+import { recentWindow, recordActivity, registerDashboard } from "./dashboard.js";
+import { registerAssistant, rateLimit } from "./assistantRoutes.js";
+import { indexPdf } from "./pdfIndex.js";
 import { receivePicture, registerFiles, savePicture } from "./profileImages.js";
 import express from "express";
 import cors from "cors";
@@ -8,7 +11,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { AuthError, clean, login, normalizeEmail, withCollegeId } from "./auth.js";
 import { createAuthClient, supabaseAdmin } from "./supabaseClient.js";
-import { getClient, query } from "./postgresClient.js";
+import pool, { getClient, query } from "./postgresClient.js";
 import { initializeDatabase } from "./initDb.js";
 import gmailRoutes from './gmailRoutes.js';
 
@@ -74,7 +77,7 @@ const requireAuth = async (req, res, next) => {
 
     const { data, error } = await supabaseAdmin.auth.getUser(token);
     if (error || !data?.user) {
-      return res.status(401).json({ message: error?.message || "Invalid token." });
+      return res.status(401).json({ message: "Please sign in again." });
     }
 
     req.user = data.user;
@@ -146,7 +149,9 @@ app.post("/api/auth/signup", async (req, res) => {
 
 app.post("/api/auth/login", async (req, res) => {
   try {
-    return res.json(await login(req.body, query, supabaseAdmin.auth.admin, createAuthClient().auth));
+    const result = await login(req.body, query, supabaseAdmin.auth.admin, createAuthClient().auth);
+    await recordActivity(query, result.user.id, "login");
+    return res.json(result);
   } catch (error) {
     return authFailure(res, error);
   }
@@ -244,6 +249,7 @@ app.patch("/api/profile", requireAuth, receivePicture, async (req, res) => {
       );
     });
 
+    await recordActivity(query, user.id, "profile");
     return res.json({ profile });
   } catch (error) {
     if (error instanceof AuthError) return authFailure(res, error);
@@ -306,27 +312,8 @@ app.get("/api/faculty/:id", async (req, res) => {
   }
 });
 
-app.get("/api/documents/search", async (req, res) => {
-  try {
-    const searchQuery = String(req.query.q || "").trim();
-    if (!searchQuery) {
-      return res.status(400).json({ message: "Query parameter q is required." });
-    }
-
-    // Search documents in PostgreSQL
-    const result = await query(
-      `SELECT id, title, content FROM documents 
-       WHERE content ILIKE $1 OR title ILIKE $1 
-       LIMIT 10`,
-      [`%${searchQuery}%`]
-    );
-
-    return res.json({ documents: result.rows ?? [] });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Document search failed." });
-  }
-});
+registerAssistant(app, requireAuth, pool);
+registerDashboard(app, requireAuth, pool.query.bind(pool), rateLimit);
 
 // ===== DOCUMENT ENDPOINTS =====
 
@@ -337,9 +324,9 @@ app.get("/api/documents", requireAuth, async (req, res) => {
     const result = await query(
       `SELECT id, title, description, document_type, file_path, external_link, file_type, is_link, tags, created_at, updated_at
        FROM documents 
-       WHERE user_id = $1 
+       WHERE user_id = $1 AND (NOT $2::boolean OR (${recentWindow}))
        ORDER BY created_at DESC`,
-      [user.id]
+      [user.id, req.query.recent === "7d"]
     );
 
     return res.json({ documents: result.rows ?? [] });
@@ -377,12 +364,13 @@ app.post("/api/documents", requireAuth, upload.single("file"), async (req, res) 
     }
 
     const result = await query(
-      `INSERT INTO documents (user_id, title, description, document_type, file_path, external_link, file_type, size_bytes, is_link, tags)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO documents (user_id, title, description, document_type, file_path, external_link, file_type, size_bytes, is_link, tags, content)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING id, title, description, document_type, file_path, external_link, file_type, size_bytes, is_link, tags, created_at`,
-      [user.id, title, description || "", document_type || "note", file_path, external_link || null, file_type, size_bytes, is_link, tags || ""]
+      [user.id, title, description || "", document_type || "note", file_path, external_link || null, file_type, size_bytes, is_link, tags || "", await indexPdf(req.file)]
     );
 
+    await recordActivity(query, user.id, is_link ? "link" : "upload", result.rows[0].id);
     return res.status(201).json({ document: result.rows[0] });
   } catch (error) {
     console.error(error);
@@ -431,6 +419,7 @@ app.delete("/api/documents/:id", requireAuth, async (req, res) => {
       return res.status(404).json({ message: "Document not found or unauthorized." });
     }
 
+    await recordActivity(query, user.id, "delete");
     return res.json({ message: "Document deleted successfully." });
   } catch (error) {
     console.error(error);
