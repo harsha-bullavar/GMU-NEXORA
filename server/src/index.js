@@ -5,8 +5,9 @@ import multer from "multer";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
-import { supabaseAdmin } from "./supabaseClient.js";
-import { query } from "./postgresClient.js";
+import { AuthError, clean, login, normalizeEmail, withCollegeId } from "./auth.js";
+import { createAuthClient, supabaseAdmin } from "./supabaseClient.js";
+import { getClient, query } from "./postgresClient.js";
 import { initializeDatabase } from "./initDb.js";
 import gmailRoutes from './gmailRoutes.js';
 
@@ -99,98 +100,52 @@ app.get("/api/status", (_req, res) => {
 // Gmail integration routes
 app.use('/api/gmail', gmailRoutes);
 
+function authFailure(res, error) {
+  if (error instanceof AuthError) return res.status(error.status).json({ message: error.message });
+  return res.status(503).json({ message: "Authentication service unavailable. Please try again later." });
+}
+
 app.post("/api/auth/signup", async (req, res) => {
   try {
-    const { fullName, email, phone, collegeId, role, password } = req.body;
-    if (!email || !password || !fullName) {
-      return res.status(400).json({ message: "fullName, email, and password are required." });
+    const { fullName, phone, role, password } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const collegeId = clean(req.body.collegeId);
+    if (!email || !password || !fullName || !collegeId || collegeId.includes("@") || collegeId.length > 100) {
+      throw new AuthError(400, "Enter your name, email, valid college ID and password.");
     }
 
-    const { data, error } = await supabaseAdmin.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-          phone: phone ?? "",
-          college_id: collegeId ?? "",
-          role: role ?? "Faculty",
+    const result = await withCollegeId(getClient, collegeId, null, async client => {
+      const { data, error } = await createAuthClient().auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName, phone: phone ?? "", college_id: collegeId, role: role ?? "Faculty" },
         },
-      },
-    });
-
-    if (error) {
-      const isRateLimit = error.status === 429 || String(error.message).toLowerCase().includes("rate limit");
-      const message = String(error.message).includes("Invalid API key")
-        ? "Invalid Supabase API key. Please configure SUPABASE_SERVICE_ROLE_KEY in server/.env or VITE_SUPABASE_ANON_KEY in the root .env."
-        : error.message;
-      return res.status(isRateLimit ? 429 : 400).json({ message });
-    }
-
-    const user = data.user;
-    const session = data.session;
-
-    if (user?.id) {
-      try {
-        // Insert profile into PostgreSQL instead of Supabase
-        const result = await query(
-          `INSERT INTO profiles (id, email, full_name, phone, college_id, role, department, join_date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-           ON CONFLICT (id) DO UPDATE SET 
-           email = $2, full_name = $3, phone = $4, college_id = $5, role = $6, department = $7`,
-          [user.id, email, fullName, phone ?? "", collegeId ?? "", role ?? "Faculty", ""]
-        );
-        console.log("Profile created in PostgreSQL");
-      } catch (dbError) {
-        console.warn("Profile insert in PostgreSQL failed:", dbError);
+      });
+      if (error?.status === 429) throw new AuthError(429, "Email rate limit reached. Try again later.");
+      // Supabase may return an obfuscated user for an existing address.
+      const user = data?.user;
+      if (error || !user?.id || user.identities?.length === 0) {
+        throw new AuthError(400, "Unable to register. Check your details or try signing in.");
       }
-    }
-
-    return res.status(201).json({ user, session });
+      await client.query(
+        "INSERT INTO profiles (id, email, full_name, phone, college_id, role, department, join_date) " +
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())",
+        [user.id, email, fullName, phone ?? "", collegeId, role ?? "Faculty", ""]
+      );
+      return { user, session: data.session };
+    });
+    return res.status(201).json(result);
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Could not create account." });
+    return authFailure(res, error);
   }
 });
 
 app.post("/api/auth/login", async (req, res) => {
   try {
-    const rawIdentifier = String(req.body.email || "").trim();
-    const password = String(req.body.password || "").trim();
-
-    if (!rawIdentifier || !password) {
-      return res.status(400).json({ message: "Email or college ID and password are required." });
-    }
-
-    let loginEmail = rawIdentifier;
-    if (!rawIdentifier.includes("@")) {
-      const profileResult = await query(
-        `SELECT email FROM profiles WHERE LOWER(TRIM(college_id)) = LOWER(TRIM($1)) LIMIT 1`,
-        [rawIdentifier]
-      );
-      const profile = profileResult.rows[0];
-      if (!profile?.email) {
-        return res.status(404).json({ message: "College ID not found. Please use your registered email or correct college ID." });
-      }
-      loginEmail = profile.email;
-    }
-
-    const { data, error } = await supabaseAdmin.auth.signInWithPassword({
-      email: loginEmail.toLowerCase(),
-      password,
-    });
-
-    if (error) {
-      const message = String(error.message).includes("Invalid API key")
-        ? "Invalid Supabase API key. Please configure SUPABASE_SERVICE_ROLE_KEY in server/.env or VITE_SUPABASE_ANON_KEY in the root .env."
-        : error.message;
-      return res.status(401).json({ message });
-    }
-
-    return res.json({ session: data.session, user: data.user });
+    return res.json(await login(req.body, query, supabaseAdmin.auth.admin, createAuthClient().auth));
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: "Login failed." });
+    return authFailure(res, error);
   }
 });
 
@@ -251,7 +206,7 @@ app.patch("/api/profile", requireAuth, upload.single("profileImage"), async (req
 
     // Get existing profile to preserve join_date
     const existingResult = await query(
-      `SELECT join_date FROM profiles WHERE id = $1`,
+      `SELECT join_date, college_id FROM profiles WHERE id = $1`,
       [user.id]
     );
     const existingProfile = existingResult.rows[0];
@@ -261,10 +216,10 @@ app.patch("/api/profile", requireAuth, upload.single("profileImage"), async (req
     const normalizedRole = role ? String(role).trim() : "";
     const profile = {
       id: user.id,
-      email: user.email || "",
+      email: normalizeEmail(user.email),
       full_name: full_name ?? user.user_metadata?.full_name ?? "",
       phone: phone ?? "",
-      college_id: college_id ?? "",
+      college_id: clean(college_id ?? existingProfile?.college_id),
       role:
         normalizedRole.toLowerCase() === "faculty"
           ? "Faculty"
@@ -274,18 +229,20 @@ app.patch("/api/profile", requireAuth, upload.single("profileImage"), async (req
       join_date,
     };
 
-    // Upsert profile in PostgreSQL
-    await query(
+    if (profile.college_id.includes("@") || profile.college_id.length > 100) {
+      throw new AuthError(400, "Enter a valid college ID.");
+    }
+    await withCollegeId(getClient, profile.college_id, user.id, client => client.query(
       `INSERT INTO profiles (id, email, full_name, phone, college_id, role, department, profile_image_url, join_date)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (id) DO UPDATE SET 
        email = $2, full_name = $3, phone = $4, college_id = $5, role = $6, department = $7, profile_image_url = $8, updated_at = NOW()`,
       [profile.id, profile.email, profile.full_name, profile.phone, profile.college_id, profile.role, profile.department, profile.profile_image_url, profile.join_date]
-    );
+    ));
 
     return res.json({ profile });
   } catch (error) {
-    console.error(error);
+    if (error instanceof AuthError) return authFailure(res, error);
     return res.status(500).json({ message: "Could not update profile." });
   }
 });
