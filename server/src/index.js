@@ -1,3 +1,4 @@
+import { receivePicture, registerFiles, savePicture } from "./profileImages.js";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -55,7 +56,7 @@ await initializeDatabase();
 
 app.use(cors({ origin: true }));
 app.use(express.json());
-app.use("/uploads", express.static(uploadsDir));
+
 
 const getBearerToken = (req) => {
   const authHeader = req.headers.authorization;
@@ -83,6 +84,8 @@ const requireAuth = async (req, res, next) => {
     return res.status(500).json({ message: "Authentication failed." });
   }
 };
+
+registerFiles(app, requireAuth, query, uploadsDir);
 
 app.get("/api/status", (_req, res) => {
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -197,16 +200,14 @@ app.get("/api/profile", requireAuth, async (req, res) => {
   }
 });
 
-app.patch("/api/profile", requireAuth, upload.single("profileImage"), async (req, res) => {
+app.patch("/api/profile", requireAuth, receivePicture, async (req, res) => {
   try {
     const user = req.user;
-    const { full_name, phone, college_id, role, department, profile_image_url } = req.body;
-
-    const profileImageUrl = req.file ? `/uploads/${req.file.filename}` : profile_image_url || "";
+    const { full_name, phone, college_id, role, department } = req.body;
 
     // Get existing profile to preserve join_date
     const existingResult = await query(
-      `SELECT join_date, college_id FROM profiles WHERE id = $1`,
+      `SELECT join_date, college_id, profile_image_url FROM profiles WHERE id = $1`,
       [user.id]
     );
     const existingProfile = existingResult.rows[0];
@@ -225,20 +226,23 @@ app.patch("/api/profile", requireAuth, upload.single("profileImage"), async (req
           ? "Faculty"
           : normalizedRole,
       department: department ?? "",
-      profile_image_url: profileImageUrl,
+      profile_image_url: existingProfile?.profile_image_url || "",
       join_date,
     };
 
     if (profile.college_id.includes("@") || profile.college_id.length > 100) {
       throw new AuthError(400, "Enter a valid college ID.");
     }
-    await withCollegeId(getClient, profile.college_id, user.id, client => client.query(
-      `INSERT INTO profiles (id, email, full_name, phone, college_id, role, department, profile_image_url, join_date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (id) DO UPDATE SET 
-       email = $2, full_name = $3, phone = $4, college_id = $5, role = $6, department = $7, profile_image_url = $8, updated_at = NOW()`,
-      [profile.id, profile.email, profile.full_name, profile.phone, profile.college_id, profile.role, profile.department, profile.profile_image_url, profile.join_date]
-    ));
+    await withCollegeId(getClient, profile.college_id, user.id, async client => {
+      if (req.file) profile.profile_image_url = await savePicture(uploadsDir, req.file);
+      await client.query(
+        `INSERT INTO profiles (id, email, full_name, phone, college_id, role, department, profile_image_url, join_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (id) DO UPDATE SET
+         email = $2, full_name = $3, phone = $4, college_id = $5, role = $6, department = $7, profile_image_url = $8, updated_at = NOW()`,
+        [profile.id, profile.email, profile.full_name, profile.phone, profile.college_id, profile.role, profile.department, profile.profile_image_url, profile.join_date]
+      );
+    });
 
     return res.json({ profile });
   } catch (error) {

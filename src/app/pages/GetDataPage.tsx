@@ -1,10 +1,9 @@
+import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { Users, BookOpen, Badge, Mail } from "lucide-react";
 import { Link } from "react-router";
 import { backendFetch } from "@/lib/apiClient";
-
-const apiBaseUrl = import.meta.env.VITE_API_URL || "";
 
 const DEFAULT_FACULTY_SUBJECTS: Record<string, string[]> = {
   "Swathi A": ["UDNT", "FDBMS", "OOPS"],
@@ -12,17 +11,6 @@ const DEFAULT_FACULTY_SUBJECTS: Record<string, string[]> = {
   "Nayana M R": ["FCN", "IOT", "SDM"],
   "Shwetha D S": ["OS", "ADA", "SDM"],
 };
-
-function resolveFacultyImageUrl(image: string) {
-  if (!image) return image;
-  if (image.startsWith("http") || image.startsWith("blob:")) {
-    return image;
-  }
-  if (apiBaseUrl && image.startsWith("/")) {
-    return `${apiBaseUrl}${image}`;
-  }
-  return image;
-}
 
 interface Faculty {
   id: string;
@@ -101,15 +89,7 @@ export default function GetDataPage() {
       >
         <div className="flex items-start gap-4">
           <div className="w-16 h-16 rounded-full overflow-hidden bg-[#F4E4B7] flex items-center justify-center text-3xl flex-shrink-0">
-            {faculty.image && (faculty.image.startsWith("/") || faculty.image.startsWith("http") || faculty.image.startsWith("blob:")) ? (
-              <img
-                src={resolveFacultyImageUrl(faculty.image)}
-                alt={faculty.name}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span>{faculty.image}</span>
-            )}
+            <ProfileAvatar src={faculty.image} name={faculty.name} />
           </div>
 
           <div className="flex-1">

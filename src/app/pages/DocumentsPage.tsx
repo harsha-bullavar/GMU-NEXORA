@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Trash2, Download, Link as LinkIcon, FileText, Image, Upload } from 'lucide-react';
-import { backendFetch } from '@/lib/apiClient';
+import { backendFetch, openPrivateFile } from '@/lib/apiClient';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Card } from '../components/ui/card';
@@ -184,6 +184,12 @@ export default function DocumentsPage() {
                   {getDocumentUrl(doc) && (
                     <a
                       href={getDocumentUrl(doc)}
+                      onClick={event => {
+                        if (!doc.is_link && doc.file_path?.startsWith("/uploads/")) {
+                          event.preventDefault();
+                          openPrivateFile(doc.file_path);
+                        }
+                      }}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-2 text-blue-600 hover:bg-blue-100 rounded"

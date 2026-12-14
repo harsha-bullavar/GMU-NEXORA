@@ -31,3 +31,32 @@ export async function backendFetch(path: string, options: RequestInit = {}) {
 
   return responseBody;
 }
+
+export async function fetchUpload(path: string, kind: "profile-images" | "private-files", signal?: AbortSignal) {
+  const token = localStorage.getItem("nexora_token");
+  const match = /^\/uploads\/([^/\\]+)$/.exec(path);
+  if (!token || !match) throw new Error("File unavailable.");
+  const response = await fetch(`${apiBaseUrl}/api/${kind}/${encodeURIComponent(match[1])}`, {
+    headers: { Authorization: `Bearer ${token}` }, signal, redirect: "error",
+  });
+  if (!response.ok) throw new Error("File unavailable.");
+  const blob = await response.blob();
+  if (kind === "profile-images" && !/^image\/(jpeg|png)$/i.test(blob.type)) {
+    throw new Error("Image unavailable.");
+  }
+  return blob;
+}
+
+export async function openPrivateFile(path: string) {
+  try {
+    const blob = await fetchUpload(path, "private-files");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = path.split("/").pop() || "download";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch {
+    alert("File unavailable. Please check your access.");
+  }
+}

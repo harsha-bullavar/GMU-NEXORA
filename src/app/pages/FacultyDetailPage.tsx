@@ -1,8 +1,9 @@
+import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useParams, Link } from "react-router";
 import { ArrowLeft, Mail, BookOpen, Badge, User } from "lucide-react";
-import { backendFetch } from "@/lib/apiClient";
+import { backendFetch, openPrivateFile } from "@/lib/apiClient";
 
 const apiBaseUrl = import.meta.env.VITE_API_URL || "";
 
@@ -97,7 +98,7 @@ function normalizeFaculty(record: any): Faculty {
     department: record.department ?? "Unknown Department",
     subjects,
     status: record.status === "Old" ? "Old" : "Current",
-    image: record.image || (record.name ? String(record.name).charAt(0).toUpperCase() : "F"),
+    image: record.profile_image_url || record.image || (record.name ? String(record.name).charAt(0).toUpperCase() : "F"),
     email: record.email ?? "",
     phone: record.phone ?? "",
     resume_url,
@@ -164,9 +165,12 @@ export default function FacultyDetailPage() {
         ) : faculty ? (
           <div className="space-y-6">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h1 className="text-3xl font-bold text-white">{faculty.name}</h1>
-                <p className="text-white/70">{faculty.designation} • {faculty.department}</p>
+              <div className="flex items-center gap-4">
+                <ProfileAvatar src={faculty.image} name={faculty.name} className="h-16 w-16 shrink-0 text-3xl" />
+                <div>
+                  <h1 className="text-3xl font-bold text-white">{faculty.name}</h1>
+                  <p className="text-white/70">{faculty.designation} • {faculty.department}</p>
+                </div>
               </div>
               <span className="px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/80">
                 {faculty.status}
@@ -190,6 +194,12 @@ export default function FacultyDetailPage() {
                 {resumeUrl ? (
                   <a
                     href={resumeUrl}
+                    onClick={event => {
+                      if (faculty.resume_url?.startsWith("/uploads/")) {
+                        event.preventDefault();
+                        openPrivateFile(faculty.resume_url);
+                      }
+                    }}
                     target="_blank"
                     rel="noreferrer"
                     className="mt-4 inline-flex items-center justify-center rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/15"

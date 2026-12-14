@@ -1,3 +1,4 @@
+import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { User, Mail, Phone, IdCard, Edit, Lock, Building } from 'lucide-react';
@@ -32,19 +33,6 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-
-  const apiBaseUrl = import.meta.env.VITE_API_URL || "";
-
-  function resolveImageUrl(imageUrl?: string | null) {
-    if (!imageUrl) return undefined;
-    if (imageUrl.startsWith('blob:') || imageUrl.startsWith('http')) {
-      return imageUrl;
-    }
-    if (apiBaseUrl && imageUrl.startsWith('/')) {
-      return `${apiBaseUrl}${imageUrl}`;
-    }
-    return imageUrl;
-  }
 
   useEffect(() => {
     (async () => {
@@ -98,8 +86,6 @@ export default function ProfilePage() {
 
       if (pictureFile) {
         formData.append('profileImage', pictureFile);
-      } else if (profile.profile_image_url) {
-        formData.append('profile_image_url', profile.profile_image_url);
       }
 
       const res = await backendFetch('/profile', {
@@ -135,15 +121,7 @@ export default function ProfilePage() {
       <div className="bg-[#08111f]/90 p-8 rounded-[32px] border border-white/10 mb-6">
         <div className="flex flex-col lg:flex-row items-start gap-6 mb-6">
           <div className="w-24 h-24 rounded-full overflow-hidden bg-[#F4E4B7] border border-white/10 flex items-center justify-center">
-            {picturePreview || profile.profile_image_url ? (
-              <img
-                src={resolveImageUrl(picturePreview || profile.profile_image_url)}
-                alt="Profile picture"
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span className="text-4xl">👨‍🏫</span>
-            )}
+            <ProfileAvatar src={profile.profile_image_url} name={profile.full_name || "Profile"} />
           </div>
           <div className="flex-1">
             <h2 className="text-2xl font-bold">{profile.full_name || 'No name provided'}</h2>
@@ -229,26 +207,23 @@ export default function ProfilePage() {
                   {pictureFile ? 'Change photo' : 'Upload photo'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,.jpg,.jpeg,.png"
                     className="sr-only"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      if (picturePreview && pictureFile) {
-                        URL.revokeObjectURL(picturePreview);
+                      if (!/^image\/(jpeg|png)$/.test(file.type) || file.size > 5 * 1024 * 1024) {
+                        e.target.value = "";
+                        alert("Choose a JPEG or PNG image up to 5 MB.");
+                        return;
                       }
                       setPictureFile(file);
                       setPicturePreview(URL.createObjectURL(file));
                     }}
                   />
                 </label>
-                {(picturePreview || profile.profile_image_url) && (
-                  <img
-                    src={resolveImageUrl(picturePreview || profile.profile_image_url)}
-                    alt="Profile preview"
-                    className="mt-3 sm:mt-0 h-16 w-16 rounded-full object-cover border border-white/10"
-                  />
-                )}
+                <ProfileAvatar src={picturePreview || profile.profile_image_url} name={profile.full_name || "Profile"}
+                  className="mt-3 sm:mt-0 h-16 w-16 border border-white/10" />
               </div>
             </div>
             <div>

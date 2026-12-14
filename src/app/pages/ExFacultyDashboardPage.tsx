@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { Mail, Download, LogOut, ArrowLeft } from "lucide-react";
 import { Link } from "react-router";
 import bgImage from "figma:asset/7a7cc6de9d9f400c5eb0e9e4dc317f6941cab6fe.png";
-import { backendFetch } from "../../lib/apiClient";
+import { backendFetch, openPrivateFile } from "../../lib/apiClient";
 
 interface GmailMessage {
   id: string;
@@ -244,7 +244,7 @@ export default function ExFacultyDashboardPage() {
 
   const openPersistedAttachment = (filePath: string) => {
     if (filePath.startsWith("/uploads/")) {
-      window.open(filePath, "_blank");
+      openPrivateFile(filePath);
     } else {
       window.open(filePath, "_blank");
     }
