@@ -1,5 +1,7 @@
 // Loopback-only HTTP harness. The connection sees only pg_temp and pg_catalog;
 // destroying the connection discards the entire fixture, including sequences.
+import { registerResources } from "../src/resources.js";
+import { resourceSchema } from "../src/resourceSchema.js";
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { workspaceSchema } from "../src/workspaceSchema.js";
@@ -17,7 +19,7 @@ export async function fixture() {
     CREATE TEMP TABLE documents (LIKE public.documents); ALTER TABLE pg_temp.documents ADD PRIMARY KEY (id);
     CREATE TEMP TABLE activity_logs (user_id uuid,activity_type text CONSTRAINT activity_logs_activity_type_check
       CHECK (activity_type IN ('login','assistant')));`);
-  const migrate = workspaceSchema.replaceAll("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE IF NOT EXISTS");
+  const migrate = (workspaceSchema+resourceSchema).replaceAll("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE IF NOT EXISTS");
   await query(migrate);
   await query(migrate);
   await query("INSERT INTO profiles VALUES ($1,'Faculty','Example Lecturer','Science'),($2,'Admin','Example Colleague','Math')",[a,b]);
@@ -39,12 +41,14 @@ export async function fixture() {
   }};
   const app = express();
   app.use(express.json());
-  registerWorkspace(app, (req,res,next) => {
+  const auth = (req,res,next) => {
     const id = req.get("x-fixture");
     if (id !== a && id !== b) return res.sendStatus(401);
     req.user = { id };
     next();
-  },db,rateLimit);
+  };
+  registerWorkspace(app,auth,db,rateLimit);
+  registerResources(app,auth,db,rateLimit);
   const server = app.listen(0,"127.0.0.1");
   await new Promise(resolve => server.once("listening",resolve));
   const url = "http://127.0.0.1:" + server.address().port + "/api";

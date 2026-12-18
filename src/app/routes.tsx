@@ -1,3 +1,4 @@
+import ResourcesPage from "./pages/ResourcesPage";
 import WorkspacePage from "./pages/WorkspacePage";
 import { createBrowserRouter } from "react-router";
 import LandingPage from "./pages/LandingPage";
@@ -59,6 +60,9 @@ export const router = createBrowserRouter([
       {
         path: "faculty/:id",
         Component: FacultyDetailPage,
+      },
+      {
+        path: "resources", Component: ResourcesPage,
       },
       {
         path: "workspace",

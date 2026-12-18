@@ -1,3 +1,4 @@
+import { resourceSchema } from "./resourceSchema.js";
 import { workspaceSchema } from "./workspaceSchema.js";
 import { activitySchema } from "./dashboard.js";
 import { historySchema } from "./assistantRoutes.js";
@@ -64,6 +65,7 @@ export async function initializeDatabase() {
     console.log('✓ Indexes created/verified');
     await query(activitySchema);
     await query(workspaceSchema);
+    await query(resourceSchema);
 
     // Create Gmail integration tables
     await query(`

@@ -1,3 +1,4 @@
+import { ResourceSummary } from "./ResourcesPage";
 import WorkspaceOverview from "../components/WorkspaceOverview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -103,6 +104,7 @@ export default function DashboardPage() {
     </div>
     {!failed && <RecentDocuments items={overview?.recentDocuments} open={open} retry={refresh}/>}
     <WorkspaceOverview/>
+    <ResourceSummary/>
     <AssistantShortcut/>
   </div>;
 }

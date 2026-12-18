@@ -15,6 +15,12 @@ type Profile = { name?: string; role?: string; department?: string; profileImage
 export type Resource = { id: number; title: string; document_type?: string; file_type?: string; is_link: boolean; created_at: string };
 const workspace = "/dashboard/workspace?tab=";
 const events = {
+  resource_create: [FileText,"Created a resource draft","/dashboard/resources?tab=mine"],
+  resource_edit: [FileText,"Updated an academic resource","/dashboard/resources?tab=mine"],
+  resource_submit: [CloudUpload,"Submitted a resource for review","/dashboard/resources?tab=mine"],
+  resource_delete: [Trash2,"Deleted a resource draft","/dashboard/resources?tab=mine"],
+  resource_approve: [FolderOpen,"Approved an academic resource","/dashboard/resources"],
+  resource_reject: [FileText,"Requested resource revisions","/dashboard/resources"],
   bookmark_document: [FolderOpen, "Bookmarked a document or link", workspace + "bookmarks"],
   bookmark_faculty: [Users, "Bookmarked a faculty profile", workspace + "bookmarks"],
   bookmark_removed: [FolderOpen, "Removed a bookmark", workspace + "bookmarks"],

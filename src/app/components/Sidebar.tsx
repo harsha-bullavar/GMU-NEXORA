@@ -1,6 +1,6 @@
 import { useWorkspace } from "./WorkspaceContext";
 import { Link, useLocation, useNavigate } from "react-router";
-import { Home, MessageSquare, Users, User, LogOut, NotebookTabs, FileText } from "lucide-react";
+import { Library, Home, MessageSquare, Users, User, LogOut, NotebookTabs, FileText } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 const navItems = [
@@ -8,6 +8,7 @@ const navItems = [
   { icon: MessageSquare, label: "Query Assistant", path: "/dashboard/query" },
   { icon: Users, label: "Faculty", path: "/dashboard/faculty" },
   { icon: FileText, label: "Documents", path: "/dashboard/documents" },
+  { icon: Library, label: "Academic Resources", path: "/dashboard/resources" },
   { icon: NotebookTabs, label: "My Workspace", path: "/dashboard/workspace" },
   { icon: User, label: "Profile", path: "/dashboard/profile" },
 ];

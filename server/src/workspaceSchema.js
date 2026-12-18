@@ -53,13 +53,15 @@ export const workspaceSchema = `
   DO $migration$
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='activity_logs'::regclass
-      AND conname='activity_logs_workspace_types') THEN
-      ALTER TABLE activity_logs ADD CONSTRAINT activity_logs_workspace_types CHECK (activity_type IN (
+      AND conname='activity_logs_resource_types') THEN
+      ALTER TABLE activity_logs ADD CONSTRAINT activity_logs_resource_types CHECK (activity_type IN (
+        'resource_create','resource_edit','resource_delete','resource_submit','resource_approve','resource_reject',
         'upload','link','delete','profile','assistant','login',
         'bookmark_document','bookmark_faculty','bookmark_removed',
         'note_created','note_updated','note_archived','note_restored','note_deleted',
         'reminder_created','reminder_updated','reminder_completed','reminder_reopened','reminder_deleted'
       ));
+      ALTER TABLE activity_logs DROP CONSTRAINT IF EXISTS activity_logs_workspace_types;
       ALTER TABLE activity_logs DROP CONSTRAINT IF EXISTS activity_logs_activity_type_check;
     END IF;
   END $migration$;

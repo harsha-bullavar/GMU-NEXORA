@@ -1,3 +1,4 @@
+import { resourceAnswer } from "./resources.js";
 import { workspaceAnswer } from "./workspaceAssistant.js";
 import { interpret, normalize } from "./assistantLanguage.js";
 
@@ -119,6 +120,7 @@ async function documentAnswer(query, owner, plan) {
 
 export async function answerQuestion({ query, profile, owner, directory }, question, selection) {
   const plan = interpret(question);
+  if (plan.intent==="academic_resources") return resourceAnswer(query,owner,plan);
   if (plan.intent.startsWith("workspace_") || plan.intent === "notes_clarify") return workspaceAnswer(query, owner, plan);
   switch (plan.intent) {
     case "greeting":
