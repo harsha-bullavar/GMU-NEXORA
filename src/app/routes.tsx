@@ -1,3 +1,4 @@
+import WorkspacePage from "./pages/WorkspacePage";
 import { createBrowserRouter } from "react-router";
 import LandingPage from "./pages/LandingPage";
 import ConnectNexoraPage from "./pages/ConnectNexoraPage";
@@ -58,6 +59,10 @@ export const router = createBrowserRouter([
       {
         path: "faculty/:id",
         Component: FacultyDetailPage,
+      },
+      {
+        path: "workspace",
+        Component: WorkspacePage,
       },
       {
         path: "profile",

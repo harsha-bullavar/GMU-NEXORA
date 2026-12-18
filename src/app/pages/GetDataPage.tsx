@@ -1,3 +1,4 @@
+import { BookmarkToggle } from "../components/WorkspaceContext";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
@@ -83,6 +84,7 @@ export default function GetDataPage() {
 
   const FacultyCard = ({ faculty, index }: { faculty: Faculty; index: number }) => (
     <motion.div
+      className="relative"
       initial={{ opacity: 0, scale: 0.9, y: 20 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ duration: 0.4, delay: index * 0.1 }}
@@ -133,6 +135,7 @@ export default function GetDataPage() {
           </div>
         </div>
       </Link>
+      <div className="absolute -right-2 -top-2"><BookmarkToggle facultyId={faculty.id}/></div>
     </motion.div>
   );
 

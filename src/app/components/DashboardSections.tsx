@@ -13,7 +13,21 @@ const faculty = "/dashboard/faculty";
 
 type Profile = { name?: string; role?: string; department?: string; profileImage?: string };
 export type Resource = { id: number; title: string; document_type?: string; file_type?: string; is_link: boolean; created_at: string };
+const workspace = "/dashboard/workspace?tab=";
 const events = {
+  bookmark_document: [FolderOpen, "Bookmarked a document or link", workspace + "bookmarks"],
+  bookmark_faculty: [Users, "Bookmarked a faculty profile", workspace + "bookmarks"],
+  bookmark_removed: [FolderOpen, "Removed a bookmark", workspace + "bookmarks"],
+  note_created: [FileText, "Created a personal note", workspace + "notes"],
+  note_updated: [FileText, "Updated a personal note", workspace + "notes"],
+  note_archived: [FileText, "Archived a personal note", workspace + "notes"],
+  note_restored: [FileText, "Restored a personal note", workspace + "notes"],
+  note_deleted: [Trash2, "Deleted a personal note", ""],
+  reminder_created: [CalendarDays, "Created an academic reminder", workspace + "reminders"],
+  reminder_updated: [CalendarDays, "Updated a reminder", workspace + "reminders"],
+  reminder_completed: [Clock3, "Completed an academic reminder", workspace + "reminders"],
+  reminder_reopened: [Clock3, "Reopened an academic reminder", workspace + "reminders"],
+  reminder_deleted: [Trash2, "Deleted a reminder", ""],
   login: [LogIn, "Signed in successfully", ""],
   profile: [UserRoundPen, "Updated profile information", profilePath],
   assistant: [MessageSquare, "Asked NEXORA Assistant", assistant],

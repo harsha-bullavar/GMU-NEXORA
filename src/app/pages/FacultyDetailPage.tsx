@@ -1,3 +1,4 @@
+import { BookmarkToggle } from "../components/WorkspaceContext";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
@@ -166,6 +167,7 @@ export default function FacultyDetailPage() {
           <div className="space-y-6">
             <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex items-center gap-4">
+                <BookmarkToggle facultyId={faculty.id}/>
                 <ProfileAvatar src={faculty.image} name={faculty.name} className="h-16 w-16 shrink-0 text-3xl" />
                 <div>
                   <h1 className="text-3xl font-bold text-white">{faculty.name}</h1>

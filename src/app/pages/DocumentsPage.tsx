@@ -1,3 +1,4 @@
+import { BookmarkToggle, useWorkspace } from "../components/WorkspaceContext";
 import { Link, useSearchParams } from "react-router";
 import { useState, useEffect } from 'react';
 import { Trash2, Download, Link as LinkIcon, FileText, Image, Upload } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
 const apiBaseUrl = import.meta.env.VITE_API_URL || "";
 
 export default function DocumentsPage() {
+  const { refresh } = useWorkspace();
   const [params] = useSearchParams();
   const recent = params.get("recent") === "7d";
   const [documents, setDocuments] = useState([]);
@@ -104,6 +106,7 @@ export default function DocumentsPage() {
 
     try {
       await backendFetch(`/documents/${id}`, { method: 'DELETE' });
+      refresh();
       setDocuments(documents.filter(doc => doc.id !== id));
     } catch (e) {
       setError(e?.message || 'Failed to delete document');
@@ -157,8 +160,8 @@ export default function DocumentsPage() {
         <div className="grid gap-4">
           {documents.map((doc) => (
             <Card key={doc.id} className="p-4 hover:shadow-lg transition-shadow">
-              <div className="flex items-start justify-between">
-                <div className="flex items-start gap-4 flex-1">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex min-w-0 items-start gap-4 flex-1 [overflow-wrap:anywhere]">
                   <div className="p-2 bg-blue-100 rounded">
                     {getDocumentIcon(doc)}
                   </div>
@@ -184,7 +187,8 @@ export default function DocumentsPage() {
                     </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <BookmarkToggle documentId={doc.id}/>
                   {getDocumentUrl(doc) && (
                     <a
                       href={getDocumentUrl(doc)}

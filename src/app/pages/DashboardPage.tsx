@@ -1,3 +1,4 @@
+import WorkspaceOverview from "../components/WorkspaceOverview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { RefreshCw, X } from "lucide-react";
@@ -60,11 +61,13 @@ export default function DashboardPage() {
       }
     };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) session(new StorageEvent("storage")); };
+    window.addEventListener("workspace-change", refresh);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("storage", session);
     window.addEventListener("pageshow", restored);
     return () => {
       clearInterval(clock);
+      window.removeEventListener("workspace-change", refresh);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("storage", session);
       window.removeEventListener("pageshow", restored);
@@ -99,6 +102,7 @@ export default function DashboardPage() {
       {!failed && <RecentActivity items={overview?.recentActivities} now={now} retry={refresh}/>}
     </div>
     {!failed && <RecentDocuments items={overview?.recentDocuments} open={open} retry={refresh}/>}
+    <WorkspaceOverview/>
     <AssistantShortcut/>
   </div>;
 }

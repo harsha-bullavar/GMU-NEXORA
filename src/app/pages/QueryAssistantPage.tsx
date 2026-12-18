@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { ArrowUp, BookOpen, Check, Copy, Download, FileText, History, LoaderCircle, RotateCcw, Sparkles, Trash2, UserRound, Users } from "lucide-react";
 import { backendFetch, openOwnedDocument } from "@/lib/apiClient";
 
-type Source = { id: number | string; kind: "document" | "faculty"; title: string; detail: string; actionable?: boolean };
+type Source = { id: number | string; kind: "document" | "faculty" | "workspace"; tab?: string; title: string; detail: string; actionable?: boolean };
 type Question = { question: string; requestId: string; facultyId?: string };
 type Turn = Question & { answer: string; timestamp: string; intent: string; sources: Source[]; suggestions?: string[] };
 const starters = [
@@ -182,7 +182,7 @@ export default function QueryAssistantPage() {
                       <Link className="text-[#F4E4B7] underline" to={"/dashboard/faculty/" + source.id}>View</Link>
                       {turn.sources.length > 1 && <button disabled={disabled} className={chip}
                         onClick={() => send("Who is " + source.title + "?", String(source.id))}>Select</button>}
-                    </> : source.actionable && <button className={chip + " flex items-center gap-2"} onClick={() => openDocument(source.id)}><Download size={14}/>Open</button>}
+                    </> : source.kind === "workspace" ? <Link className="text-[#F4E4B7] underline" to={"/dashboard/workspace?tab=" + source.tab + "&item=" + source.id}>View in workspace</Link> : source.actionable && <button className={chip + " flex items-center gap-2"} onClick={() => openDocument(source.id)}><Download size={14}/>Open</button>}
                   </div>
                 ))}
                 <div className="mt-3 flex items-center gap-3 text-xs text-white/75">

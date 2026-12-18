@@ -1,3 +1,4 @@
+import { workspacePlan } from "./workspaceAssistant.js";
 // Keep interpretation independent of storage and transport.
 export function cleanQuestion(value) {
   if (typeof value !== "string" || value.length > 400) return "";
@@ -42,6 +43,8 @@ export function interpret(question) {
   if (!text || has(/^(hi|hello|hey|good (morning|evening|afternoon))( nexora| there)?$/)) return { intent: "greeting" };
   if (has(/^(thanks|thank you|thank u)\b/)) return { intent: "thanks" };
   if (has(/^(help|who are you|what can you|how can you|what do you do|can you help)/)) return { intent: "help" };
+  const workspace = workspacePlan(text);
+  if (workspace) return workspace;
   if (has(/\b(notices?|announcements?|deadlines?|exam schedules?|timetables?)\b/)) return { intent: "notices" };
   if (has(/\b(gmail|inbox|messages?|cricket|world cup)\b/)) return { intent: "unknown" };
   if (has(/\bwho am i\b|\bmy (own |registered |full )?(profile|name|department|college ?id|email|role|phone|designation)\b/)) {

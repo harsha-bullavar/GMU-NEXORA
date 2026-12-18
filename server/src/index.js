@@ -1,3 +1,4 @@
+import { registerWorkspace } from "./workspaceRoutes.js";
 import { recentWindow, recordActivity, registerDashboard } from "./dashboard.js";
 import { registerAssistant, rateLimit } from "./assistantRoutes.js";
 import { indexPdf } from "./pdfIndex.js";
@@ -312,6 +313,7 @@ app.get("/api/faculty/:id", async (req, res) => {
   }
 });
 
+registerWorkspace(app, requireAuth, pool, rateLimit);
 registerAssistant(app, requireAuth, pool);
 registerDashboard(app, requireAuth, pool.query.bind(pool), rateLimit);
 

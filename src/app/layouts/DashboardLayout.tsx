@@ -1,9 +1,25 @@
+import { useEffect, useState } from "react";
+import { WorkspaceProvider } from "../components/WorkspaceContext";
 import { Outlet } from "react-router";
 import Sidebar from "../components/Sidebar";
 import bgImage from "figma:asset/7a7cc6de9d9f400c5eb0e9e4dc317f6941cab6fe.png";
 
 export default function DashboardLayout() {
+  const [account, reset] = useState(0);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key === "nexora_token") reset(n => n + 1);
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) reset(n => n + 1); };
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
   return (
+    <WorkspaceProvider key={account}>
     <div className="flex min-h-screen relative">
       {/* Background Image with Overlay */}
       <div 
@@ -24,5 +40,6 @@ export default function DashboardLayout() {
         <Outlet />
       </main>
     </div>
+    </WorkspaceProvider>
   );
 }

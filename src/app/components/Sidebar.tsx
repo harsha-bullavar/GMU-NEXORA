@@ -1,5 +1,6 @@
+import { useWorkspace } from "./WorkspaceContext";
 import { Link, useLocation, useNavigate } from "react-router";
-import { Home, MessageSquare, Users, User, LogOut, FileText } from "lucide-react";
+import { Home, MessageSquare, Users, User, LogOut, NotebookTabs, FileText } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 const navItems = [
@@ -7,10 +8,12 @@ const navItems = [
   { icon: MessageSquare, label: "Query Assistant", path: "/dashboard/query" },
   { icon: Users, label: "Faculty", path: "/dashboard/faculty" },
   { icon: FileText, label: "Documents", path: "/dashboard/documents" },
+  { icon: NotebookTabs, label: "My Workspace", path: "/dashboard/workspace" },
   { icon: User, label: "Profile", path: "/dashboard/profile" },
 ];
 
 export default function Sidebar() {
+  const { summary } = useWorkspace();
   const location = useLocation();
   const reduced = useReducedMotion();
   const navigate = useNavigate();
@@ -55,7 +58,7 @@ export default function Sidebar() {
                 to={item.path}
                 aria-current={isActive ? "page" : undefined}
                 title={item.label}
-                className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${
+                className={`relative flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${
                   isActive
                     ? "bg-[#F4E4B7] text-[#7B3034] shadow-lg"
                     : "text-white hover:bg-white/10"
@@ -63,6 +66,8 @@ export default function Sidebar() {
               >
                 <Icon size={20} />
                 <span className="font-medium">{item.label}</span>
+                {item.path === "/dashboard/workspace" && !!summary?.attention &&
+                  <b aria-label={summary.attention + " due today or overdue"} className="ws-badge">{summary.attention}</b>}
               </Link>
             </motion.div>
           );
