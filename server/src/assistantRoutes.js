@@ -67,7 +67,9 @@ export function registerAssistant(app, requireAuth, pool) {
         return res.json({ documents: rows });
       }
       let directory;
-      const context = { query, profile, owner, directory: () => directory ??= getDirectory(query) };
+      const department=req.query.department;
+      if(department!==undefined && (typeof department!=="string" || !uuid.test(department))) return fail(res,400,"Invalid department.");
+      const context = { department, query, profile, owner, directory: () => directory ??= getDirectory(query) };
       await query("BEGIN");
       try {
         // Serialize clear and send across tabs, including the first turn.

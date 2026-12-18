@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { InstitutionProvider, DepartmentControl } from "../components/Institution";
 import { WorkspaceProvider } from "../components/WorkspaceContext";
 import { Outlet } from "react-router";
 import Sidebar from "../components/Sidebar";
@@ -19,7 +20,7 @@ export default function DashboardLayout() {
     };
   }, []);
   return (
-    <WorkspaceProvider key={account}>
+    <InstitutionProvider key={account}><WorkspaceProvider>
     <div className="flex min-h-screen relative">
       {/* Background Image with Overlay */}
       <div 
@@ -37,9 +38,9 @@ export default function DashboardLayout() {
       {/* Content */}
       <Sidebar />
       <main className="min-w-0 flex-1 relative z-10">
-        <Outlet />
+        <DepartmentControl/><Outlet />
       </main>
     </div>
-    </WorkspaceProvider>
+    </WorkspaceProvider></InstitutionProvider>
   );
 }

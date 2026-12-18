@@ -1,5 +1,6 @@
 // Loopback-only HTTP harness. The connection sees only pg_temp and pg_catalog;
 // destroying the connection discards the entire fixture, including sequences.
+import { registerInstitution } from "../src/institution.js";
 import { registerResources } from "../src/resources.js";
 import { resourceSchema } from "../src/resourceSchema.js";
 import express from "express";
@@ -14,7 +15,7 @@ export async function fixture() {
   const client = await pool.connect();
   const query = client.query.bind(client);
   const a = randomUUID(), b = randomUUID();
-  await query(`CREATE TEMP TABLE profiles (id uuid PRIMARY KEY, role text,full_name text,department text);
+  await query(`CREATE TEMP TABLE profiles (id uuid PRIMARY KEY, role text,college_id text,full_name text,department text);
     SET search_path TO pg_temp,pg_catalog;
     CREATE TEMP TABLE documents (LIKE public.documents); ALTER TABLE pg_temp.documents ADD PRIMARY KEY (id);
     CREATE TEMP TABLE activity_logs (user_id uuid,activity_type text CONSTRAINT activity_logs_activity_type_check
@@ -22,7 +23,7 @@ export async function fixture() {
   const migrate = (workspaceSchema+resourceSchema).replaceAll("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE IF NOT EXISTS");
   await query(migrate);
   await query(migrate);
-  await query("INSERT INTO profiles VALUES ($1,'Faculty','Example Lecturer','Science'),($2,'Admin','Example Colleague','Math')",[a,b]);
+  await query("INSERT INTO profiles(id,role,full_name,department) VALUES ($1,'Faculty','Example Lecturer','Science'),($2,'Admin','Example Colleague','Math')",[a,b]);
   await query(`INSERT INTO documents (id,user_id,title,document_type,is_link) VALUES (1,$1,'Lecture material','Academic',false),
     (2,$1,'Project repository','Project',true),(3,$2,'Private','Other',false)`,[a,b]);
 
@@ -48,6 +49,7 @@ export async function fixture() {
     next();
   };
   registerWorkspace(app,auth,db,rateLimit);
+  registerInstitution(app,auth,db,rateLimit,async user=>[a,b].includes(user));
   registerResources(app,auth,db,rateLimit);
   const server = app.listen(0,"127.0.0.1");
   await new Promise(resolve => server.once("listening",resolve));
@@ -58,7 +60,7 @@ export async function fixture() {
     });
     return { status:response.status, ...await response.json().catch(()=>({})) };
   }
-  return {a,b,query,request,url,async close() {
+  return {a,b,query,db,request,url,async close() {
     server.close();
     await last;
     client.release(true);

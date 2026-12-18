@@ -1,3 +1,4 @@
+import { authorizedDepartments } from "./institution.js";
 import { resourceAnswer } from "./resources.js";
 import { workspaceAnswer } from "./workspaceAssistant.js";
 import { interpret, normalize } from "./assistantLanguage.js";
@@ -118,9 +119,19 @@ async function documentAnswer(query, owner, plan) {
   })));
 }
 
-export async function answerQuestion({ query, profile, owner, directory }, question, selection) {
+export async function answerQuestion({ query, profile, owner, directory, department }, question, selection) {
   const plan = interpret(question);
-  if (plan.intent==="academic_resources") return resourceAnswer(query,owner,plan);
+  if(plan.intent==="institution_departments") {
+    const rows=(await query(authorizedDepartments+" ORDER BY m.is_primary DESC,d.name",[owner])).rows;
+    return reply(plan.intent,rows.map(d=>d.name+(d.is_primary?" (primary)":"")).join(", ") || "Ask your university administrator for department access.");
+  }
+  if(plan.intent==="institution_faculty") {
+    const rows=(await query(`SELECT p.id,p.full_name,d.name FROM (${authorizedDepartments}) d
+      JOIN department_memberships f ON f.department_id=d.id AND f.active JOIN profiles p ON p.id=f.user_id
+      WHERE lower(p.role)='faculty' AND ($2::uuid IS NULL OR d.id=$2) ORDER BY p.full_name LIMIT 12`,[owner,department??null])).rows;
+    return reply(plan.intent,rows.length?"Department faculty":"No available department faculty.",rows.map(r=>({kind:"faculty",id:r.id,title:r.full_name,detail:r.name})));
+  }
+  if (plan.intent==="academic_resources") return resourceAnswer(query,owner,{...plan,department});
   if (plan.intent.startsWith("workspace_") || plan.intent === "notes_clarify") return workspaceAnswer(query, owner, plan);
   switch (plan.intent) {
     case "greeting":

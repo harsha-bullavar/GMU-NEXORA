@@ -1,3 +1,4 @@
+import { registerInstitution, verifier } from "./institution.js";
 import { registerResources } from "./resources.js";
 import { registerWorkspace } from "./workspaceRoutes.js";
 import { recentWindow, recordActivity, registerDashboard } from "./dashboard.js";
@@ -314,6 +315,7 @@ app.get("/api/faculty/:id", async (req, res) => {
   }
 });
 
+registerInstitution(app,requireAuth,pool,rateLimit,verifier(supabaseAdmin));
 registerResources(app, requireAuth, pool, rateLimit);
 registerWorkspace(app, requireAuth, pool, rateLimit);
 registerAssistant(app, requireAuth, pool);

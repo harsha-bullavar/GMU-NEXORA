@@ -1,3 +1,4 @@
+import { useInstitution } from "./institutionContext";
 import { Link } from "react-router";
 import { ArrowUpRight, CalendarDays, ChevronRight, Clock3, CloudUpload, Download, ExternalLink,
   File, FileText, FolderOpen, Image, Link2, LogIn, MessageSquare, RefreshCw, Sparkles, Trash2,
@@ -77,11 +78,12 @@ export function greeting(hour: number) {
 }
 
 export function WelcomeBanner({ profile, retry, now, lastLogin }: Retry & { profile?: Profile | null; now: Date; lastLogin?: string | null }) {
+  const {current}=useInstitution();
   if (profile === undefined) return <Loading rows={2}/>;
   if (!profile) return <RetryPanel retry={retry}/>;
   const name = String(profile.name || "").trim();
   const first = name.split(/\s+/)[0];
-  const title = [profile.role, profile.department].filter(Boolean).join(" • ");
+  const title = [profile.role, current?.name].filter(Boolean).join(" • ");
   return <header className="dash-banner">
     <Link className="dash-identity" aria-label="View profile" to={profilePath}>
       <ProfileAvatar src={profile.profileImage?.startsWith("/uploads/") ? profile.profileImage : undefined}

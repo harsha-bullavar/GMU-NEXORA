@@ -5,8 +5,8 @@ import { categories } from "./resourceSchema.js";
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const upload = multer({limits:{fileSize:10485760,files:1,fields:10,fieldSize:15000}}).single("file");
 const join = `FROM academic_resources r JOIN department_memberships m
- ON m.department_id=r.department_id AND m.user_id=$1
- JOIN departments d ON d.id=r.department_id JOIN profiles p ON p.id=r.author`;
+ ON m.department_id=r.department_id AND m.user_id=$1 AND m.active
+ JOIN departments d ON d.id=r.department_id AND d.active JOIN profiles p ON p.id=r.author`;
 const visibility = {
  directory:"r.status='approved'",
  mine:"r.author=$1",
@@ -51,14 +51,14 @@ async function mutate(q,user,id,action,body,file) {
   if (id) {
     check(uuid.test(id));
     old=(await q(`SELECT r.status,r.author,m.reviewer,${revision} ${join} WHERE r.id=$2 AND (${readable})
-      FOR UPDATE OF r FOR SHARE OF m`,[user,id])).rows[0];
+      FOR UPDATE OF r FOR SHARE OF m,d`,[user,id])).rows[0];
     check(old,"Resource unavailable.",404);
   }
   const author=old?.author===user;
   if (action==="create" || action==="edit") {
     check(!id || (author && ["draft","rejected"].includes(old.status)),"Cannot edit this resource.",403);
     const values=metadata(body,file,old);
-    check((await q("SELECT 1 FROM department_memberships WHERE user_id=$1 AND department_id=$2 FOR SHARE",
+    check((await q("SELECT 1 FROM department_memberships m JOIN departments d ON d.id=m.department_id WHERE user_id=$1 AND department_id=$2 AND m.active AND d.active FOR SHARE",
       [user,values[0]])).rowCount,"Department membership required.",403);
     if (!id) {
       id=(await q(`INSERT INTO academic_resources(department_id,title,subject,category,academic_year,
@@ -90,13 +90,14 @@ async function mutate(q,user,id,action,body,file) {
 }
 
 export async function resourceAnswer(query,user,plan) {
-  const {intent,terms,mine}=plan;
+  const {intent,terms,mine,department=null}=plan;
+  const scope=plan.review?visibility.pending:plan.submitted?"r.author=$1 AND r.status='pending'":mine?visibility.mine:visibility.directory;
   const rows=(await query(`SELECT r.id,r.title,r.subject,r.category,r.status,d.name ${join}
-    WHERE ${mine?visibility.mine:visibility.directory} AND NOT EXISTS (
+    WHERE ${scope} AND ($3::uuid IS NULL OR d.id=$3) AND NOT EXISTS (
       SELECT FROM unnest($2::text[]) term WHERE strpos(lower(concat_ws(' ',r.title,r.subject,r.category,d.name,r.tags)),term)=0)
-    ORDER BY r.updated_at DESC LIMIT 8`,[user,terms])).rows;
+    ORDER BY r.updated_at DESC LIMIT 8`,[user,terms,department])).rows;
   return {intent,answer:rows.length?"Matching academic resources":"No matching academic resources available.",
-    sources:rows.map(r=>({kind:"resource",id:r.id,title:r.title,tab:mine?"mine":"directory",
+    sources:rows.map(r=>({kind:"resource",id:r.id,title:r.title,tab:plan.review?"pending":mine?"mine":"directory",
       detail:[r.name,r.subject,r.category,r.status].join(" · ")}))};
 }
 
@@ -108,15 +109,20 @@ export function registerResources(app,auth,pool,limit) {
     catch(e) {res.status(e.publicStatus||500).json({message:e.publicStatus?e.message:"Resource service unavailable."});}
   };
   router.get("/",run(async(req,res,user)=>{
+    const department=req.query.department??null;
+    check(department===null || (typeof department==="string" && uuid.test(department)));
     const {tab="directory",offset="0",summary}=req.query;
     check(typeof tab==="string" && Object.hasOwn(visibility,tab) && /^\d{1,7}$/.test(offset));
-    const departments=(await pool.query(`SELECT d.id,d.name,m.reviewer FROM departments d JOIN department_memberships m
-      ON m.department_id=d.id WHERE m.user_id=$1 ORDER BY d.name`,[user])).rows;
+    const departments=(await pool.query(`SELECT d.id,d.name,m.reviewer,
+      (SELECT count(*)::int FROM department_memberships f JOIN profiles p ON p.id=f.user_id
+       WHERE f.active AND f.department_id=d.id AND lower(p.role)='faculty') faculty FROM departments d JOIN department_memberships m
+      ON m.department_id=d.id WHERE m.user_id=$1 AND m.active AND d.active AND ($2::uuid IS NULL OR d.id=$2) ORDER BY d.name`,[user,department])).rows;
+    check(!department || departments.length,"Department access unavailable.",403);
     if(tab==="pending") check(departments.some(d=>d.reviewer),"Reviewer access required.",403);
     const counts=(await pool.query(`SELECT count(*) FILTER(WHERE ${visibility.directory})::int directory,
-      count(*) FILTER(WHERE ${visibility.mine})::int mine,count(*) FILTER(WHERE ${visibility.pending})::int pending ${join}`,[user])).rows[0];
-    const items=(await pool.query(`SELECT ${columns} ${join} WHERE ${visibility[tab]}
-      ORDER BY r.published_at DESC NULLS LAST,r.updated_at DESC,r.id LIMIT $2 OFFSET $3`,[user,summary?3:100,+offset])).rows;
+      count(*) FILTER(WHERE ${visibility.mine})::int mine,count(*) FILTER(WHERE ${visibility.pending})::int pending ${join} WHERE ($2::uuid IS NULL OR d.id=$2)`,[user,department])).rows[0];
+    const items=(await pool.query(`SELECT ${columns} ${join} WHERE ${visibility[tab]} AND ($4::uuid IS NULL OR d.id=$4)
+      ORDER BY r.published_at DESC NULLS LAST,r.updated_at DESC,r.id LIMIT $2 OFFSET $3`,[user,summary?3:100,+offset,department])).rows;
     res.json({items,counts,departments,categories});
   }));
   router.get("/:id/download",run(async(req,res,user)=>{

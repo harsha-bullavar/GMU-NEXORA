@@ -1,4 +1,5 @@
-import { useSearchParams } from "react-router";
+import { useInstitution } from "../components/institutionContext";
+import { Link, useSearchParams } from "react-router";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
@@ -26,6 +27,7 @@ type Profile = {
 };
 
 export default function ProfilePage() {
+  const {admin}=useInstitution();
   const [params, setParams] = useSearchParams();
   const [profile, setProfile] = useState<Profile>({});
   const [loading, setLoading] = useState(false);
@@ -119,6 +121,10 @@ export default function ProfilePage() {
       <motion.div initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="mb-8">
         <div className="rounded-[32px] border border-white/10 bg-[#08111f]/90 p-8 shadow-[0_30px_80px_-60px_rgba(0,0,0,0.85)]">
           <p className="text-sm uppercase tracking-wide text-[#F4E4B7]/80 mb-3">Profile</p>
+          {admin && <nav aria-label="Portal switch" className="flex flex-wrap gap-4 mb-4 text-[#F4E4B7] underline">
+            <Link to="/dashboard/personal">Open personal workspace</Link>
+            <Link to="/dashboard/admin">Administrator Portal</Link>
+          </nav>}
           <h1 className="text-3xl font-bold mb-2">{profile.full_name || 'My Profile'}</h1>
           <p className="text-white/70 text-sm">Update your profile information.</p>
         </div>

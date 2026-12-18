@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowUpRight, Download, Library, Link2, FileText, Plus, Search } from "lucide-react";
+import { useInstitution } from "../components/institutionContext";
 import { backendFetch } from "@/lib/apiClient";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import "../components/workspace.css";
@@ -13,7 +14,7 @@ type Resource = {
   published_at:string|null; updated_at:string; feedback?:string; external:boolean;
 };
 type Data = {
-  departments:{id:string;name:string;reviewer:boolean}[]; categories:string[];
+  departments:{id:string;name:string;faculty:number;reviewer:boolean}[]; categories:string[];
   items:Resource[]; counts:Record<Tab,number>;
 };
 const path="/dashboard/resources";
@@ -21,17 +22,21 @@ const href=(tab:Tab,id?:string)=>path+"?tab="+tab+(id?"&item="+id:"");
 const failure="Could not load academic resources. Check your connection or sign in again.";
 
 function useResources(tab:Tab,summary=false) {
+  const {current,ready,failed}=useInstitution();
+  const [params]=useSearchParams();
+  const scope=tab==="pending" && params.get("scope")==="all"?undefined:current?.id;
   const [version,reload]=useState(0);
   const [data,setData]=useState<Data>();
   const [error,setError]=useState("");
   useEffect(()=>{
+    if(!ready) return;
     const controller=new AbortController();
     const {signal}=controller;
     async function load() {
       setError("");
       setData(undefined);
       try {
-        const url="/resources?tab="+tab+(summary?"&summary=1":"");
+        const url="/resources?tab="+tab+(scope?"&department="+scope:"")+(summary?"&summary=1":"");
         const result:Data=await backendFetch(url,{signal});
         while(!summary && result.items.length<result.counts[tab]) {
           const next:Data=await backendFetch(url+"&offset="+result.items.length,{signal});
@@ -40,21 +45,30 @@ function useResources(tab:Tab,summary=false) {
         }
         if(!signal.aborted) setData(result);
       } catch(e) {
-        if(!signal.aborted) setError((e as {status?:number}).status===403?"Reviewer membership required.":failure);
+        if(!signal.aborted) setError((e as {status?:number}).status===403?"Department or reviewer access changed. Refresh to check your permissions.":failure);
       }
     }
     load();
     return ()=>controller.abort();
-  },[tab,summary,version]);
+  },[tab,summary,version,scope,current?.reviewer,ready]);
+  if(failed) return {data:undefined,error:failure,refresh:()=>location.reload()};
   return {data,error,refresh:()=>reload(n=>n+1)};
 }
 
 export function ResourceSummary() {
+  const {current}=useInstitution();
+  return <ScopedSummary key={current?.id}/>;
+}
+function ScopedSummary(){
   const {data,error,refresh}=useResources("directory",true);
   return <section className="dash-panel ws-summary">
     <div className="dash-heading"><h2>Academic Resources {data && "· "+data.counts.directory}</h2>
       <Link to={path}>Browse <ArrowUpRight size={16}/></Link></div>
     {error?<button onClick={refresh}>{error} Retry</button>:!data?<p role="status">Loading resources…</p>:<>
+      {data.departments[0] && <div className="flex flex-wrap gap-4 text-sm text-[#f4e4b7] mb-2">
+        <Link to="/dashboard/faculty?scope=department">{data.departments[0].faculty} directory faculty</Link>
+        <Link to={href("mine")}>{data.counts.mine} my contributions</Link>
+      </div>}
       {data.departments.some(d=>d.reviewer) && <Link className="text-[#f4e4b7]" to={href("pending")}>{data.counts.pending} pending reviews</Link>}
       {data.items.map(r=><Link className="ws-mini" key={r.id} to={href("directory",r.id)}>
         <Library size={16}/><span className="truncate">{r.title}</span><small>{r.subject}</small></Link>)}
@@ -154,13 +168,17 @@ function Editor({selection,data,close,done}:{selection:Selection;data:Data;close
 }
 
 export default function ResourcesPage() {
+  const {current}=useInstitution();
   const [params]=useSearchParams();
   const tab=params.get("tab");
-  return <Repository key={params.toString()} tab={tab==="mine"||tab==="pending"?tab:"directory"} focus={params.get("item")}/>;
+  return <Repository key={String(current?.id)+current?.reviewer+params.toString()} tab={tab==="mine"||tab==="pending"?tab:"directory"} focus={params.get("item")}/>;
 }
 
 function Repository({tab,focus}:{tab:Tab;focus:string|null}) {
   const {data,error,refresh}=useResources(tab);
+  const {refresh:refreshAccess}=useInstitution();
+  const [params]=useSearchParams();
+  const allReviews=tab==="pending" && params.get("scope")==="all";
   const [selected,select]=useState<Selection>();
   const [message,notify]=useState("");
   const [search,setSearch]=useState("");
@@ -176,12 +194,12 @@ function Repository({tab,focus}:{tab:Tab;focus:string|null}) {
     openResource(r,download).catch(()=>notify("Unable to open this resource. Refresh to check your access."));
   }
   return <div className="ws-page">
-    <header className="ws-head"><div><h1>Academic Resources</h1><p>Explore teaching materials shared by your department.</p></div>
-      {!!data?.departments.length && <button className="ws-primary" onClick={()=>select({action:"create"})}><Plus size={17}/>New contribution</button>}
+    <header className="ws-head"><div><h1>Academic Resources</h1><p>{allReviews?"Pending reviews across your assigned reviewer departments.":"Explore teaching materials shared by your department."}</p></div>
+      {!allReviews && !!data?.departments.length && <button className="ws-primary" onClick={()=>select({action:"create"})}><Plus size={17}/>New contribution</button>}
     </header>
     <nav className="ws-tabs" aria-label="Resource views" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,12rem),1fr))"}}>
       {(Object.keys(tabs) as Tab[]).filter(t=>t!=="pending"||reviewer).map(t=>
-        <Link key={t} to={href(t)} aria-current={tab===t?"page":undefined}>{tabs[t]} {data?.counts[t]}</Link>)}
+        <Link key={t} to={allReviews && t==='pending'?href(t)+'&scope=all':href(t)} aria-current={tab===t?"page":undefined}>{tabs[t]} {data?.counts[t]}</Link>)}
     </nav>
     {message && <p role="status" className="rounded-xl bg-[#351d28] p-3 text-[#f4e4b7]">{message}</p>}
     {error?<div role="alert" className="ws-error">{error}<button onClick={refresh}>Retry</button></div>:!data?
@@ -221,7 +239,7 @@ function Repository({tab,focus}:{tab:Tab;focus:string|null}) {
           </>}
         </footer>
       </article>)}</div>
-      {selected && <Editor selection={selected} data={data} close={()=>select(undefined)} done={text=>{select(undefined);notify(text);refresh();}}/>}
+      {selected && <Editor selection={selected} data={data} close={()=>select(undefined)} done={text=>{select(undefined);notify(text);refresh();refreshAccess();}}/>}
     </section>}
   </div>;
 }

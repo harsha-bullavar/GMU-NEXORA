@@ -18,8 +18,15 @@ export async function backendFetch(path: string, options: RequestInit = {}) {
   }
 
   const requestUrl = apiBaseUrl ? `${apiBaseUrl}/api${path}` : `/api${path}`;
+  // Bound institutional reads, including the response body, while retaining navigation cancellation.
+  const bounded = (!options.method || options.method === "GET") &&
+    (path === "/institution" || path.startsWith("/admin/"));
+  const signal = bounded
+    ? AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(10000)])
+    : options.signal;
   const response = await fetch(requestUrl, {
     ...options,
+    signal,
     headers,
   });
 
@@ -29,6 +36,11 @@ export async function backendFetch(path: string, options: RequestInit = {}) {
     throw Object.assign(new Error(responseBody?.message || response.statusText || "Request failed"), { status: response.status });
   }
 
+  if (bounded && (!responseBody ||
+      (path === "/admin/overview" && (!Array.isArray(responseBody.departments) || !responseBody.counts)) ||
+      (path.startsWith("/admin/") && path !== "/admin/overview" && !Array.isArray(responseBody.items)))) {
+    throw new Error("Invalid institutional response");
+  }
   return responseBody;
 }
 

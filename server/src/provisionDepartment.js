@@ -1,4 +1,6 @@
-﻿import pool from "./postgresClient.js";
+﻿import { membership, transaction, verifier } from "./institution.js";
+import { supabaseAdmin } from "./supabaseClient.js";
+import pool from "./postgresClient.js";
 import { resourceSchema } from "./resourceSchema.js";
 
 const [id,name,role] = process.argv.slice(2);
@@ -10,16 +12,23 @@ if (!["localhost","127.0.0.1","::1"].includes(pool.options.host) ||
 }
 try {
   await pool.query(resourceSchema);
-  const result = role==="revoke" ? await pool.query(
-    "DELETE FROM department_memberships WHERE user_id=$1 AND department_id IN (SELECT id FROM departments WHERE lower(name)=lower($2))",
-    [id,name.trim()]) : await pool.query(`
-    WITH dept AS (INSERT INTO departments(name) VALUES($2)
-      ON CONFLICT (lower(name)) DO UPDATE SET name=departments.name RETURNING id)
-    INSERT INTO department_memberships(user_id,department_id,reviewer)
-    SELECT $1,id,$3 FROM dept ON CONFLICT(user_id,department_id)
-    DO UPDATE SET reviewer=excluded.reviewer`,[id,name.trim(),role==="reviewer"]);
-  console.log("Memberships changed:",result.rowCount);
+  await transaction(pool,async q=>{
+    const verify=verifier(supabaseAdmin);
+    let department=(await q("SELECT id FROM departments WHERE lower(name)=lower($1)",[name.trim()])).rows[0]?.id;
+    if(!department && role!=="revoke") {
+      department=(await q("INSERT INTO departments(name) VALUES($1) RETURNING id",[name.trim()])).rows[0].id;
+      await q("INSERT INTO institutional_audit(actor,action,department_id) VALUES('local:'||session_user,'department_created',$1)",[department]);
+    }
+    const user=id.toLowerCase();
+    const current=(await q("SELECT active,reviewer FROM department_memberships WHERE user_id=$1 AND department_id=$2",[user,department])).rows[0];
+    const change=action=>membership(q,null,{action,user,department},verify);
+    if(role==="revoke") return change("revoke");
+    if(!current?.active) await change(current?"restore":"assign");
+    if(role==="reviewer" && !current?.reviewer) await change("appoint");
+    if(role==="faculty" && current?.reviewer) await change("dismiss");
+  });
+  console.log("Membership checked.");
 } catch {
-  console.error("Provisioning failed. Check local database and profile UUID.");
+  console.error("Provisioning failed. Check local database, department and verified profile UUID.");
   process.exitCode=1;
-} finally { await pool.end(); }
+} finally {await pool.end();}

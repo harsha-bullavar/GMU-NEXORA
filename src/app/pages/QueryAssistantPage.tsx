@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowUp, BookOpen, Check, Copy, Download, FileText, History, LoaderCircle, RotateCcw, Sparkles, Trash2, UserRound, Users } from "lucide-react";
+import { useInstitution } from "../components/institutionContext";
 import { backendFetch, openOwnedDocument } from "@/lib/apiClient";
 
 type Source = { id: number | string; kind: "document" | "faculty" | "workspace" | "resource"; tab?: string; title: string; detail: string; actionable?: boolean };
@@ -15,6 +16,11 @@ const chip = "rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm te
 const time = (stamp: string) => new Date(stamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 export default function QueryAssistantPage() {
+  const {current,ready,failed}=useInstitution();
+  if(!ready&&!failed) return <p role="status">Loading assistant?</p>;
+  return <Conversation key={String(current?.id)+current?.reviewer} scope={current?"?department="+current.id:""}/>;
+}
+function Conversation({scope}:{scope:string}) {
   const [params] = useSearchParams();
   const [history, setHistory] = useState<Turn[]>([]);
   const [input, setInput] = useState((params.get("ask") || "").slice(0, 400));
@@ -57,7 +63,7 @@ export default function QueryAssistantPage() {
       if (!event.key || event.key === "nexora_token") resetSession();
     };
     window.addEventListener("storage", onStorage);
-    backendFetch("/assistant/history", { signal: controller.signal }).then(data => {
+    backendFetch("/assistant/history"+scope, { signal: controller.signal }).then(data => {
       if (!controller.signal.aborted) setHistory(data.history);
     }).catch(reason => {
       if (!controller.signal.aborted) report(reason);
@@ -87,7 +93,7 @@ export default function QueryAssistantPage() {
     setError("");
     setInput("");
     try {
-      const turn: Turn = await backendFetch("/assistant", {
+      const turn: Turn = await backendFetch("/assistant"+scope, {
         method: "POST", body: JSON.stringify(payload), signal: controller.signal,
       });
       if (!controller.signal.aborted) {

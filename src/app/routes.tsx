@@ -1,6 +1,8 @@
+import AdminPage from "./pages/AdminPage";
 import ResourcesPage from "./pages/ResourcesPage";
 import WorkspacePage from "./pages/WorkspacePage";
-import { createBrowserRouter } from "react-router";
+import { useInstitution } from "./components/institutionContext";
+import { Navigate, createBrowserRouter } from "react-router";
 import LandingPage from "./pages/LandingPage";
 import ConnectNexoraPage from "./pages/ConnectNexoraPage";
 import NexoraMailsPage from "./pages/NexoraMailsPage";
@@ -15,6 +17,13 @@ import FacultyDetailPage from "./pages/FacultyDetailPage";
 import ProfilePage from "./pages/ProfilePage";
 import DocumentsPage from "./pages/DocumentsPage";
 import NotFoundPage from "./pages/NotFoundPage";
+
+function PortalHome() {
+  const {admin,state,refresh}=useInstitution();
+  if(state==="checking") return <p role="status" className="ws-page">Opening dashboard...</p>;
+  if(state==="unavailable") return <div className="ws-page"><button className="ws-primary" onClick={refresh}>Dashboard unavailable. Retry</button></div>;
+  return admin ? <Navigate replace to="/dashboard/admin"/> : <DashboardPage/>;
+}
 
 export const router = createBrowserRouter([
   {
@@ -47,6 +56,10 @@ export const router = createBrowserRouter([
     children: [
       {
         index: true,
+        Component: PortalHome,
+      },
+      {
+        path: "personal",
         Component: DashboardPage,
       },
       {
@@ -60,6 +73,9 @@ export const router = createBrowserRouter([
       {
         path: "faculty/:id",
         Component: FacultyDetailPage,
+      },
+      {
+        path: "admin", Component: AdminPage,
       },
       {
         path: "resources", Component: ResourcesPage,

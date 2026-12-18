@@ -43,6 +43,11 @@ export function interpret(question) {
   if (!text || has(/^(hi|hello|hey|good (morning|evening|afternoon))( nexora| there)?$/)) return { intent: "greeting" };
   if (has(/^(thanks|thank you|thank u)\b/)) return { intent: "thanks" };
   if (has(/^(help|who are you|what can you|how can you|what do you do|can you help)/)) return { intent: "help" };
+  if (has(/^(which|what) department(s)? do i belong to$/)) return {intent:"institution_departments"};
+  if (has(/^(show|list) faculty in my department$/)) return {intent:"institution_faculty"};
+  if (has(/^(show|list) my department academic resources$/)) return {intent:"academic_resources",terms:[]};
+  if (has(/^(show|list) my pending contributions$/)) return {intent:"academic_resources",mine:true,submitted:true,terms:[]};
+  if (has(/^what resources are awaiting my review$/)) return {intent:"academic_resources",review:true,terms:[]};
   if (has(/\b(academic resources?|department resources?|my contributions|lab materials?|question banks?|lecture notes|course materials?|project resources?|^find (?!my ).+ notes)\b/) &&
       !has(/\b(my (?!contributions|academic resources)|quick|pinned|bookmarks?|uploaded|documents?|files?)\b/)) {
     const terms=text.replace(/\bquestion banks\b/g,"question bank").split(" ")

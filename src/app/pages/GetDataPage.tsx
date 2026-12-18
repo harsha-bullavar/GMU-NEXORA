@@ -1,3 +1,4 @@
+import { useInstitution } from "../components/institutionContext";
 import { BookmarkToggle } from "../components/WorkspaceContext";
 import ProfileAvatar from "../components/ProfileAvatar";
 import { useEffect, useState } from "react";
@@ -52,17 +53,22 @@ function normalizeFaculty(record: any): Faculty {
 
 export default function GetDataPage() {
   const [params] = useSearchParams();
+  const {current}=useInstitution();
+  const [local,setLocal]=useState(params.get("scope")==="department");
   const [search, setSearch] = useState(params.get("q") || "");
   const [facultyList, setFacultyList] = useState<Faculty[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller=new AbortController();
+    setFacultyList([]);
     async function loadFaculty() {
       setLoading(true);
       setError(null);
 
-      const response = await backendFetch("/faculty");
+      const response = await backendFetch(local && current?"/institution/faculty?department="+current.id:"/faculty",{signal:controller.signal});
+      if(controller.signal.aborted) return;
       const data = response.faculty;
 
       setLoading(false);
@@ -76,8 +82,10 @@ export default function GetDataPage() {
       setFacultyList(normalized);
     }
 
-    loadFaculty();
-  }, []);
+    if(!local||current) loadFaculty().catch(()=>{if(!controller.signal.aborted){setLoading(false);setError("Faculty unavailable.");}});
+    else setLoading(false);
+    return ()=>controller.abort();
+  }, [local,current?.id]);
 
   const matches = facultyList.filter(record => search.toLowerCase().trim().split(/\s+/).every(word =>
     [record.name, record.department].join(" ").toLowerCase().includes(word)));
@@ -152,6 +160,7 @@ export default function GetDataPage() {
             <Users className="text-[#F4E4B7]" />
             Faculty
           </h1>
+          {(current||local) && <label className="flex gap-2 items-center"><input type="checkbox" checked={local} onChange={e=>setLocal(e.target.checked)}/>Only my selected department</label>}
           <input type="search" aria-label="Search faculty" placeholder="Search by name or department" autoFocus={params.has("focus")} value={search} onChange={e => setSearch(e.target.value)} className="mt-2 w-full rounded-xl border border-white/30 bg-black/30 p-3 text-white" />
         </div>
       </motion.div>

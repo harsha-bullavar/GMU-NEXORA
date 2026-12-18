@@ -1,4 +1,5 @@
-﻿export const categories = ["Lecture Notes","Syllabus","Question Bank","Lab Materials","Course Materials","Project Resources","Reference Materials"];
+﻿import { institutionSchema } from "./institutionSchema.js";
+export const categories = ["Lecture Notes","Syllabus","Question Bank","Lab Materials","Course Materials","Project Resources","Reference Materials"];
 
 export const resourceSchema = `
 CREATE TABLE IF NOT EXISTS departments (
@@ -49,4 +50,5 @@ CREATE TABLE IF NOT EXISTS resource_audit (
  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS resource_actions ON resource_audit(actor,created_at DESC);
+${institutionSchema}
 `;
